@@ -150,6 +150,18 @@ class SGroupBotCommandTest extends TestCase
         $this->assertSame(0, SGroupSession::count());
     }
 
+    public function test_a_pasted_curl_command_is_understood(): void
+    {
+        $this->fakeApi(receipts: []);
+
+        $this->command("/sgroup curl 'https://api.s-etukortti.fi/api/v1/receipts?startDate=2026-10-01' "
+            ."-b '_ga=GA1.1.2; sessionId=sid@value; xsrf-token=xsrf-value' -H 'x-csrf-token: xsrf-value'");
+
+        $this->assertSame('sid@value', SGroupSession::sole()->session_id);
+        Http::assertSent(fn (Request $r): bool => $r->header('Cookie')[0] === 'sessionId=sid@value; xsrf-token=xsrf-value');
+        Telegraph::assertSent('Session accepted.', exact: false);
+    }
+
     public function test_one_value_is_not_enough(): void
     {
         $this->command('/sgroup only-one');
