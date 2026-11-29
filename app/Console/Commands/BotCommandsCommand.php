@@ -33,6 +33,7 @@ class BotCommandsCommand extends Command
         'receipt' => 'Send a receipt for me to read',
         'checkhistory' => 'Wallet expenses with no receipt saved',
         'sgroup' => 'Fetch S-ryhmä receipts: send a fresh s-etukortti.fi login',
+        'lidl' => 'Lidl Plus receipts: status, or connect your account',
     ];
 
     public function handle(): int

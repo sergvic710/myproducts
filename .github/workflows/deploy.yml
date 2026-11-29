@@ -50,7 +50,8 @@ jobs:
             tests/Feature/Wallet \
             tests/Feature/CheckHistory \
             tests/Feature/Dashboard \
-            tests/Feature/SGroup
+            tests/Feature/SGroup \
+            tests/Feature/Lidl
 
   deploy:
     needs: test
