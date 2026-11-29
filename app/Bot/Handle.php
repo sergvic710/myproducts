@@ -242,8 +242,9 @@ class Handle extends WebhookHandler
         // whole update, and with it the cookies, so any failure is a reply.
         // Only one cheap request runs here; the download itself is queued.
         try {
-            if (! $sync->check($session)) {
-                $this->chat->message("S-Etukortti did not accept that session. Log in again and send fresh cookies.\n"
+            if (($refused = $sync->check($session)) !== null) {
+                $this->chat->message("S-Etukortti did not accept that session ({$refused}).\n"
+                    ."Log in again and send fresh cookies.\n"
                     .'Copy them from DevTools → Network → a request to api.s-etukortti.fi → Copy as cURL, '
                     .'not URL-decoded from the Cookies panel.')->send();
 

@@ -99,8 +99,29 @@ class SGroupBotCommandTest extends TestCase
         $this->command('/sgroup stale-sid stale-xsrf');
 
         $this->assertNotNull(SGroupSession::sole()->expired_at);
-        Telegraph::assertSent('S-Etukortti did not accept that session.', exact: false);
+        Telegraph::assertSent('S-Etukortti did not accept that session (HTTP 401)', exact: false);
         Telegraph::assertNotSent('Session accepted.', exact: false);
+    }
+
+    public function test_the_refusal_says_what_the_api_answered(): void
+    {
+        Http::fake(['*' => Http::response(['data' => null, 'status' => 'ERROR', 'correlationId' => 'x', 'errors' => [[
+            'code' => 'INTERNAL_ERROR', 'field' => null, 'fieldErrorCode' => null,
+            'errorMessage' => 'Failed to decrypt the string',
+        ]]], 500)]);
+
+        $this->command('/sgroup mangled xsrf');
+
+        Telegraph::assertSent('(HTTP 500: Failed to decrypt the string)', exact: false);
+    }
+
+    public function test_a_block_page_is_shown_as_text(): void
+    {
+        Http::fake(['*' => Http::response('<html><body><h1>Access denied</h1></body></html>', 403)]);
+
+        $this->command('/sgroup sid xsrf');
+
+        Telegraph::assertSent('(HTTP 403: Access denied)', exact: false);
     }
 
     public function test_a_session_that_dies_mid_download_is_reported(): void

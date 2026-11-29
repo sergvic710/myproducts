@@ -71,8 +71,17 @@ class SEtukorttiClient
         // envelope before throw(), or it surfaces as an ordinary failure and
         // the job retries a login that will never work again.
         if (in_array($response->status(), [401, 403], true) || $this->isSessionError($json)) {
+            // The API's own words when it gives any, else the start of the body
+            // (a WAF block page is HTML) — so a refusal can be told apart in Telegram.
+            $said = is_array($json)
+                ? implode('; ', array_filter(array_map(
+                    fn ($e) => is_array($e) ? (string) ($e['errorMessage'] ?? $e['code'] ?? '') : '',
+                    (array) ($json['errors'] ?? []),
+                )))
+                : mb_substr(trim(strip_tags($response->body())), 0, 120);
+
             throw new SGroupSessionExpiredException(
-                "S-Etukortti refused the session (HTTP {$response->status()})."
+                "HTTP {$response->status()}".($said !== '' ? ": {$said}" : '')
             );
         }
 
