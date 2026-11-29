@@ -10,8 +10,12 @@ use App\DataObjects\ShoppingList;
 use App\DataObjects\WalletExpense;
 use App\Exceptions\WalletException;
 use App\Jobs\ProcessReceipt;
+use App\Jobs\SyncLidlReceipts;
 use App\Models\History;
+use App\Models\LidlAccount;
 use App\Models\SGroupSession;
+use App\Services\Lidl\LidlPlusClient;
+use App\Services\Lidl\LidlSync;
 use App\Services\SGroup\LoginParser;
 use App\Services\SGroup\SGroupSync;
 use App\Services\ShoppingListService;
@@ -293,6 +297,104 @@ class Handle extends WebhookHandler
         } catch (Throwable $e) {
             $this->chat->message('Saved, but I could not delete your message — please delete it yourself, it contains your login.')->send();
         }
+    }
+
+    /**
+     * Connect Lidl Plus, or ask how the sync is doing.
+     *
+     *   /lidl                      status, or a login link when not connected
+     *   /lidl login                a fresh login link
+     *   /lidl <location>           finish the login with the redirect the browser got
+     *   /lidl <location> 2025-01-01   …and fetch older receipts from that date
+     *
+     * The login is the Lidl Plus app's own (OAuth with PKCE). Its last step is a
+     * redirect to com.lidlplus.app://callback?code=…, which a computer cannot
+     * open, so the user copies that address from DevTools and sends it here.
+     * The PKCE verifier waits in the cache, per chat, until then.
+     */
+    public function lidl(string $parameter = ''): void
+    {
+        if (! $this->isKnownChat()) {
+            $this->reply('Unknown command. Send me a receipt as a PDF file or as a photo.');
+
+            return;
+        }
+
+        // The raw message: Telegraph's $parameter is cut after the first "@".
+        $text = trim((string) preg_replace('/^\/lidl(@\S+)?/i', '', trim((string) ($this->message?->text() ?? $parameter))));
+        $cacheKey = "lidl.login.{$this->chat->id}";
+
+        if ($text === '' || mb_strtolower($text) === 'login') {
+            $account = LidlAccount::active();
+
+            if ($text === '' && $account) {
+                $last = $account->last_ok_at?->timezone(config('app.timezone'))->format('j M H:i') ?? 'not yet';
+                $this->chat->message("Lidl Plus is connected. Last successful fetch: {$last}.\n"
+                    ."New receipts are fetched every four hours.\nSend /lidl login to connect again.")->send();
+
+                return;
+            }
+
+            $login = LidlPlusClient::newLogin();
+            cache()->put($cacheKey, $login['verifier'], now()->addMinutes(30));
+
+            $this->chat->html(
+                "1. On a computer, open DevTools → Network (filter: All), then open this link and log in:\n"
+                .'<a href="'.htmlspecialchars($login['url']).'">Log in to Lidl Plus</a>'."\n\n"
+                ."2. At the end the browser offers to open the Lidl Plus app — press Cancel.\n\n"
+                .'3. In Network press Ctrl+F, search <code>lidlplus.app</code> and copy the <code>location</code> value '
+                ."(<code>com.lidlplus.app://callback?code=…</code>). Firefox shows it in the address bar instead.\n\n"
+                ."4. Within 5 minutes send: /lidl &lt;that address&gt;\n"
+                .'Add a date (YYYY-MM-DD) at the end to fetch older receipts too.'
+            )->send();
+
+            return;
+        }
+
+        $from = preg_match('/(?:^|\s)(\d{4}-\d{2}-\d{2})(?=\s|$)/', $text, $m) ? CarbonImmutable::parse($m[1]) : null;
+        $code = preg_match('/code=([0-9A-Za-z_\-]+)/', $text, $m) || preg_match('/^([0-9A-Fa-f]{32,})\b/', $text, $m)
+            ? $m[1]
+            : null;
+        $verifier = cache()->get($cacheKey);
+
+        if ($code === null) {
+            $this->chat->message('I could not find the code in that. Send /lidl to get a login link, then /lidl followed by the com.lidlplus.app://callback?code=… address.')->send();
+
+            return;
+        }
+
+        if (! is_string($verifier)) {
+            $this->chat->message('That login link has expired. Send /lidl for a new one.')->send();
+
+            return;
+        }
+
+        // Inside the webhook: an exception here would make Telegram resend the
+        // update, so every failure becomes a reply. Only the token exchange runs
+        // here; the sync is queued.
+        try {
+            $tokens = LidlPlusClient::exchangeCode($code, $verifier);
+        } catch (Throwable $e) {
+            Log::warning('Lidl Plus login failed.', ['error' => $e->getMessage()]);
+            $this->chat->message(htmlspecialchars($e->getMessage())."\nSend /lidl for a new link and finish within 5 minutes.")->send();
+
+            return;
+        }
+
+        cache()->forget($cacheKey);
+
+        LidlAccount::create([
+            'refresh_token' => $tokens['refresh_token'],
+            'access_token' => $tokens['access_token'],
+            'access_expires_at' => now()->addSeconds($tokens['expires_in']),
+            'telegraph_chat_id' => $this->chat->id,
+        ]);
+
+        $from ??= app(LidlSync::class)->defaultStart();
+
+        SyncLidlReceipts::dispatch($from->toDateString(), $this->chat->id);
+
+        $this->chat->message("Lidl Plus connected. Fetching receipts since {$from->toDateString()}…")->send();
     }
 
     protected function handleUnknownCommand(Stringable $message): void
