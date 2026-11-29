@@ -27,4 +27,10 @@ return [
     'overlap_days' => 3,
 
     'timeout' => 20,
+
+    /*
+    | Weekly reminder (sgroup:remind, Sundays 18:00) to send /sgroup when no
+    | receipts were fetched for this many days. 0 turns it off.
+    */
+    'remind_after_days' => (int) env('SGROUP_REMIND_AFTER_DAYS', 7),
 ];

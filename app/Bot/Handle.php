@@ -182,14 +182,18 @@ class Handle extends WebhookHandler
     }
 
     /**
-     * Hand the bot an S-Etukortti login, or ask how the sync is doing.
+     * Hand the bot an S-Etukortti login, or ask when receipts were last fetched.
      *
      *   /sgroup                          status
-     *   /sgroup <sessionId> <xsrf-token> store a new session and sync now
+     *   /sgroup <sessionId> <xsrf-token> download every new receipt now
+     *   /sgroup <sessionId> <xsrf-token> 2025-01-01   …starting from that date
      *
      * The two values are the `sessionId` and `xsrf-token` cookies of a browser
      * logged in at s-etukortti.fi. They are a working login to the S-ryhmä
      * account, so the message carrying them is deleted once they are stored.
+     *
+     * A session lives only 30–45 minutes, so this is the whole sync: one login,
+     * one download, then the session is left to expire.
      */
     public function sgroup(string $parameter = ''): void
     {
@@ -207,9 +211,16 @@ class Handle extends WebhookHandler
             return;
         }
 
+        $from = null;
+
+        if (count($parts) === 3 && preg_match('/^\d{4}-\d{2}-\d{2}$/', $parts[2])) {
+            $from = CarbonImmutable::parse(array_pop($parts));
+        }
+
         if (count($parts) !== 2) {
             $this->chat->message(
-                "Send both cookies from s-etukortti.fi, separated by a space:\n/sgroup <sessionId> <xsrf-token>"
+                "Send both cookies from s-etukortti.fi, separated by a space:\n/sgroup <sessionId> <xsrf-token>\n"
+                .'Add a date (YYYY-MM-DD) at the end to fetch older receipts too.'
             )->send();
 
             return;
@@ -217,7 +228,7 @@ class Handle extends WebhookHandler
 
         [$sessionId, $xsrf] = $parts;
 
-        SGroupSession::create([
+        $session = SGroupSession::create([
             'session_id' => $sessionId,
             'xsrf_token' => $xsrf,
             'telegraph_chat_id' => $this->chat->id,
@@ -225,42 +236,48 @@ class Handle extends WebhookHandler
 
         $this->forgetMessage();
 
+        $sync = app(SGroupSync::class);
+
         // Inside the webhook: an exception here would make Telegram retry the
         // whole update, and with it the cookies, so any failure is a reply.
+        // Only one cheap request runs here; the download itself is queued.
         try {
-            $queued = app(SGroupSync::class)->run();
+            if (! $sync->check($session)) {
+                $this->chat->message("S-Etukortti did not accept that session. Log in again and send fresh cookies.\n"
+                    .'Copy them from DevTools → Network → a request to api.s-etukortti.fi → Copy as cURL, '
+                    .'not URL-decoded from the Cookies panel.')->send();
+
+                return;
+            }
+
+            $from ??= $sync->defaultStart();
+            $sync->queue($session, $from, $this->chat->id);
         } catch (Throwable $e) {
-            Log::warning('S-Etukortti sync after /sgroup failed.', ['error' => $e->getMessage()]);
-            $this->chat->message('Session saved, but S-Etukortti did not answer properly: '.$e->getMessage()
-                ."\nI will try again in 15 minutes.")->send();
+            Log::warning('S-Etukortti download after /sgroup failed.', ['error' => $e->getMessage()]);
+            $this->chat->message('S-Etukortti did not answer properly: '.$e->getMessage()
+                ."\nTry /sgroup again in a few minutes.")->send();
 
             return;
         }
 
-        $this->chat->message(match (true) {
-            $queued === null => "S-Etukortti did not accept that session. Log in again and send fresh cookies.\n"
-                .'Copy them from DevTools → Network → a request to api.s-etukortti.fi → Copy as cURL, '
-                .'not URL-decoded from the Cookies panel.',
-            $queued === 0 => 'Session saved. No new S-ryhmä receipts — I will keep checking every 15 minutes.',
-            default => "Session saved. Importing {$queued} new receipt(s)…",
-        })->send();
+        $this->chat->message("Session accepted. Downloading S-ryhmä receipts since {$from->toDateString()}…")->send();
     }
 
     private function sgroupStatus(): string
     {
-        $session = SGroupSession::latest('id')->first();
+        $how = "Log in at s-etukortti.fi, copy the sessionId and xsrf-token cookies and send:\n"
+            .'/sgroup <sessionId> <xsrf-token>';
 
-        if (! $session) {
-            return "S-Etukortti sync is not set up.\n"
-                ."Log in at s-etukortti.fi, take the sessionId and xsrf-token cookies from the browser, and send:\n"
-                .'/sgroup <sessionId> <xsrf-token>';
+        $last = SGroupSession::max('last_ok_at');
+
+        if (! $last) {
+            return "S-ryhmä receipts have not been fetched yet.\n".$how;
         }
 
-        $last = $session->last_ok_at?->timezone(config('app.timezone'))->format('j M H:i') ?? 'never';
+        $when = CarbonImmutable::parse($last)->timezone(config('app.timezone'))->format('j M H:i');
 
-        return $session->expired_at
-            ? "S-Etukortti session expired {$session->expired_at->timezone(config('app.timezone'))->format('j M H:i')} (last worked: {$last}).\nSend /sgroup <sessionId> <xsrf-token> with a fresh login."
-            : "S-Etukortti sync is on. Last successful request: {$last}.";
+        return "S-ryhmä receipts last fetched {$when}.\n"
+            ."A login lasts only about half an hour, so each fetch needs a fresh one:\n".$how;
     }
 
     /**

@@ -9,8 +9,10 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 
 /**
- * Queue new S-ryhmä receipts from S-Etukortti. Scheduled every 15 minutes in
- * routes/console.php; run it by hand to backfill an older range.
+ * Download new S-ryhmä receipts from S-Etukortti, in this process, with the
+ * session last sent to the bot. Not scheduled — a session lasts only 30–45
+ * minutes — so it is for a run by hand right after a /sgroup, for example to
+ * backfill a long range. `/sgroup <sid> <xsrf> <from>` does the same from Telegram.
  */
 class SGroupSyncCommand extends Command
 {
@@ -29,8 +31,7 @@ class SGroupSyncCommand extends Command
         if ($queued === null) {
             $this->warn('No active S-Etukortti session. Send /sgroup <sessionId> <xsrf-token> to the bot.');
 
-            // Not a failure: with no session the scheduled run simply has nothing to do.
-            return self::SUCCESS;
+            return self::FAILURE;
         }
 
         $this->info("Queued {$queued} new receipt(s).");

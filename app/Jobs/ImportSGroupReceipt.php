@@ -4,14 +4,11 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
-use App\Exceptions\SGroupSessionExpiredException;
 use App\Jobs\Concerns\NotifiesTelegram;
 use App\Models\History;
-use App\Models\SGroupSession;
 use App\Repositories\ProductRepository;
-use App\Services\SGroup\SEtukorttiClient;
 use App\Services\SGroup\SGroupReceiptReader;
-use App\Services\SGroup\SGroupSync;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
@@ -19,12 +16,17 @@ use Prism\Prism\Exceptions\PrismRateLimitedException;
 use Throwable;
 
 /**
- * Fetches one S-Etukortti receipt, reads it and saves it — the S-ryhmä
- * counterpart of ProcessReceipt, ending in the same repository and the same
- * Wallet push. The filename is "s-etukortti:<receiptId>", so every existing
- * dedupe check applies unchanged.
+ * Reads and saves one S-Etukortti receipt — the S-ryhmä counterpart of
+ * ProcessReceipt, ending in the same repository and the same Wallet push.
+ *
+ * It carries the receipt as already downloaded (SEtukorttiClient::receipt()),
+ * so it needs no session: the login may be long dead by the time the queue,
+ * or an LLM rate limit, lets it run.
+ *
+ * The filename is "s-etukortti:<receiptId>", so every existing dedupe check
+ * applies unchanged.
  */
-class ImportSGroupReceipt implements ShouldQueue
+class ImportSGroupReceipt implements ShouldBeUnique, ShouldQueue
 {
     use NotifiesTelegram;
     use Queueable;
@@ -34,12 +36,22 @@ class ImportSGroupReceipt implements ShouldQueue
     /** @var array<int, int> */
     public array $backoff = [60, 300];
 
-    public int $timeout = 300;
+    public int $timeout = 80;
 
+    public int $uniqueFor = 3600;
+
+    /**
+     * @param  array<string, mixed>  $receipt
+     */
     public function __construct(
-        public readonly string $receiptId,
+        public readonly array $receipt,
         public readonly ?int $telegraphChatId = null,
     ) {}
+
+    public function uniqueId(): string
+    {
+        return $this->receiptId();
+    }
 
     public static function filename(string $receiptId): string
     {
@@ -59,28 +71,17 @@ class ImportSGroupReceipt implements ShouldQueue
             ->exists();
     }
 
-    public function handle(SGroupReceiptReader $reader, ProductRepository $repository, SGroupSync $sync): void
+    public function handle(SGroupReceiptReader $reader, ProductRepository $repository): void
     {
-        $filename = self::filename($this->receiptId);
+        $id = $this->receiptId();
+        $filename = self::filename($id);
 
-        if (self::alreadySaved($this->receiptId)) {
-            return;
-        }
-
-        $session = SGroupSession::active();
-
-        if (! $session) {
-            // Expired between the sync and this job; the next sync after a new
-            // /sgroup lists this receipt again.
+        if (self::alreadySaved($id)) {
             return;
         }
 
         try {
-            $receipt = $reader->read((new SEtukorttiClient($session))->receipt($this->receiptId));
-        } catch (SGroupSessionExpiredException $e) {
-            $sync->expire($session);
-
-            return;
+            $receipt = $reader->read($this->receipt);
         } catch (PrismRateLimitedException $e) {
             $this->release($e->retryAfter ?? 60);
 
@@ -117,10 +118,15 @@ class ImportSGroupReceipt implements ShouldQueue
     public function failed(?Throwable $e): void
     {
         Log::error('S-Etukortti receipt import failed.', [
-            'receipt' => $this->receiptId,
+            'receipt' => $this->receiptId(),
             'error' => $e?->getMessage(),
         ]);
 
-        $this->notify("Could not import S-Etukortti receipt {$this->receiptId}: ".($e?->getMessage() ?? 'unknown error'));
+        $this->notify("Could not import S-Etukortti receipt {$this->receiptId()}: ".($e?->getMessage() ?? 'unknown error'));
+    }
+
+    private function receiptId(): string
+    {
+        return (string) ($this->receipt['receiptId'] ?? '');
     }
 }

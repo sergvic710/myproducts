@@ -125,7 +125,7 @@ class SGroupSyncTest extends TestCase
         $this->assertNotNull(SGroupSession::first()->expired_at);
         $this->assertNull(SGroupSession::active());
 
-        // The next scheduled run makes no request at all.
+        // A later run with the same session makes no request at all.
         $this->assertNull(app(SGroupSync::class)->run());
         Http::assertSentCount(1);
     }
@@ -192,15 +192,39 @@ class SGroupSyncTest extends TestCase
         $this->assertSame('sid-secret', SGroupSession::first()->session_id);
     }
 
-    public function test_the_job_alone_skips_a_receipt_already_saved(): void
+    /**
+     * The import job carries the downloaded receipt, so it works after the
+     * session has died — which, 30–45 minutes after login, it soon will.
+     */
+    public function test_the_import_needs_no_session_and_runs_once(): void
+    {
+        Prism::fake([StructuredResponseFake::make()->withStructured(['products' => []])]);
+        Http::fake();
+        SGroupSession::query()->delete();
+
+        $receipt = $this->detail()['data']['receipt'];
+
+        ImportSGroupReceipt::dispatchSync($receipt);
+        ImportSGroupReceipt::dispatchSync($receipt);
+
+        $this->assertSame(11, History::where('filename', 's-etukortti:'.self::ID)->count());
+        Http::assertNothingSent();
+    }
+
+    public function test_the_download_is_chained_one_month_at_a_time(): void
     {
         $this->fakeApi();
         Prism::fake([StructuredResponseFake::make()->withStructured(['products' => []])]);
 
-        ImportSGroupReceipt::dispatchSync(self::ID);
-        ImportSGroupReceipt::dispatchSync(self::ID);
+        app(SGroupSync::class)->queue(SGroupSession::sole(), CarbonImmutable::parse('2026-09-15'));
 
-        Http::assertSentCount(1);
+        $lists = Http::recorded(fn (Request $r): bool => str_contains($r->url(), 'receipts?'))
+            ->map(fn (array $pair): string => $pair[0]->data()['startDate'].'..'.$pair[0]->data()['endDate'])
+            ->values()
+            ->all();
+
+        $this->assertSame(['2026-09-15..2026-09-30', '2026-10-01..2026-10-31'], $lists);
+        $this->assertSame(11, History::where('filename', 's-etukortti:'.self::ID)->count());
     }
 
     private function october(): CarbonImmutable
