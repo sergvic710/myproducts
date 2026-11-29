@@ -186,8 +186,8 @@ class Handle extends WebhookHandler
      * Hand the bot an S-Etukortti login, or ask when receipts were last fetched.
      *
      *   /sgroup                          status
-     *   /sgroup <sessionId> <xsrf-token> download every new receipt now
-     *   /sgroup <sessionId> <xsrf-token> 2025-01-01   …starting from that date
+     *   /sgroup &lt;sessionId&gt; &lt;xsrf-token&gt; download every new receipt now
+     *   /sgroup &lt;sessionId&gt; &lt;xsrf-token&gt; 2025-01-01   …starting from that date
      *
      * The two values are the `sessionId` and `xsrf-token` cookies of a browser
      * logged in at s-etukortti.fi. They are a working login to the S-ryhmä
@@ -219,7 +219,7 @@ class Handle extends WebhookHandler
         if ($login === null) {
             $this->forgetMessage();
             $this->chat->message(
-                "I could not find both cookies in that. Send either\n/sgroup <sessionId> <xsrf-token>\n"
+                "I could not find both cookies in that. Send either\n/sgroup &lt;sessionId&gt; &lt;xsrf-token&gt;\n"
                 ."or /sgroup followed by the whole \"Copy as cURL\" of a request to api.s-etukortti.fi.\n"
                 .'Add a date (YYYY-MM-DD) to fetch older receipts too.'
             )->send();
@@ -268,7 +268,7 @@ class Handle extends WebhookHandler
     private function sgroupStatus(): string
     {
         $how = "Log in at s-etukortti.fi, copy the sessionId and xsrf-token cookies and send:\n"
-            .'/sgroup <sessionId> <xsrf-token>';
+            .'/sgroup &lt;sessionId&gt; &lt;xsrf-token&gt;';
 
         $last = SGroupSession::max('last_ok_at');
 
