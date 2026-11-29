@@ -11,6 +11,8 @@ use App\DataObjects\WalletExpense;
 use App\Exceptions\WalletException;
 use App\Jobs\ProcessReceipt;
 use App\Models\History;
+use App\Models\SGroupSession;
+use App\Services\SGroup\SGroupSync;
 use App\Services\ShoppingListService;
 use App\Services\Wallet\BudgetBakersClient;
 use App\Services\Wallet\ReconciliationService;
@@ -25,6 +27,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Support\Stringable;
+use Throwable;
 
 class Handle extends WebhookHandler
 {
@@ -176,6 +179,118 @@ class Handle extends WebhookHandler
         $this->reply('Checking Wallet…');
 
         $this->runCheck($days);
+    }
+
+    /**
+     * Hand the bot an S-Etukortti login, or ask when receipts were last fetched.
+     *
+     *   /sgroup                          status
+     *   /sgroup <sessionId> <xsrf-token> download every new receipt now
+     *   /sgroup <sessionId> <xsrf-token> 2025-01-01   …starting from that date
+     *
+     * The two values are the `sessionId` and `xsrf-token` cookies of a browser
+     * logged in at s-etukortti.fi. They are a working login to the S-ryhmä
+     * account, so the message carrying them is deleted once they are stored.
+     *
+     * A session lives only 30–45 minutes, so this is the whole sync: one login,
+     * one download, then the session is left to expire.
+     */
+    public function sgroup(string $parameter = ''): void
+    {
+        if (! $this->isKnownChat()) {
+            $this->reply('Unknown command. Send me a receipt as a PDF file or as a photo.');
+
+            return;
+        }
+
+        $parts = preg_split('/\s+/', trim($parameter), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        if ($parts === []) {
+            $this->chat->message($this->sgroupStatus())->send();
+
+            return;
+        }
+
+        $from = null;
+
+        if (count($parts) === 3 && preg_match('/^\d{4}-\d{2}-\d{2}$/', $parts[2])) {
+            $from = CarbonImmutable::parse(array_pop($parts));
+        }
+
+        if (count($parts) !== 2) {
+            $this->chat->message(
+                "Send both cookies from s-etukortti.fi, separated by a space:\n/sgroup <sessionId> <xsrf-token>\n"
+                .'Add a date (YYYY-MM-DD) at the end to fetch older receipts too.'
+            )->send();
+
+            return;
+        }
+
+        [$sessionId, $xsrf] = $parts;
+
+        $session = SGroupSession::create([
+            'session_id' => $sessionId,
+            'xsrf_token' => $xsrf,
+            'telegraph_chat_id' => $this->chat->id,
+        ]);
+
+        $this->forgetMessage();
+
+        $sync = app(SGroupSync::class);
+
+        // Inside the webhook: an exception here would make Telegram retry the
+        // whole update, and with it the cookies, so any failure is a reply.
+        // Only one cheap request runs here; the download itself is queued.
+        try {
+            if (! $sync->check($session)) {
+                $this->chat->message("S-Etukortti did not accept that session. Log in again and send fresh cookies.\n"
+                    .'Copy them from DevTools → Network → a request to api.s-etukortti.fi → Copy as cURL, '
+                    .'not URL-decoded from the Cookies panel.')->send();
+
+                return;
+            }
+
+            $from ??= $sync->defaultStart();
+            $sync->queue($session, $from, $this->chat->id);
+        } catch (Throwable $e) {
+            Log::warning('S-Etukortti download after /sgroup failed.', ['error' => $e->getMessage()]);
+            $this->chat->message('S-Etukortti did not answer properly: '.$e->getMessage()
+                ."\nTry /sgroup again in a few minutes.")->send();
+
+            return;
+        }
+
+        $this->chat->message("Session accepted. Downloading S-ryhmä receipts since {$from->toDateString()}…")->send();
+    }
+
+    private function sgroupStatus(): string
+    {
+        $how = "Log in at s-etukortti.fi, copy the sessionId and xsrf-token cookies and send:\n"
+            .'/sgroup <sessionId> <xsrf-token>';
+
+        $last = SGroupSession::max('last_ok_at');
+
+        if (! $last) {
+            return "S-ryhmä receipts have not been fetched yet.\n".$how;
+        }
+
+        $when = CarbonImmutable::parse($last)->timezone(config('app.timezone'))->format('j M H:i');
+
+        return "S-ryhmä receipts last fetched {$when}.\n"
+            ."A login lasts only about half an hour, so each fetch needs a fresh one:\n".$how;
+    }
+
+    /**
+     * Remove the message that carried the session cookies. A bot may delete
+     * messages in a private chat; if Telegram refuses, say so instead.
+     */
+    private function forgetMessage(): void
+    {
+        try {
+            $this->chat->deleteMessage($this->messageId)->send();
+        } catch (Throwable $e) {
+            $this->chat->message('Saved, but I could not delete your message — please delete it yourself, it contains your login.')->send();
+        }
     }
 
     protected function handleUnknownCommand(Stringable $message): void
