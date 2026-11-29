@@ -10,8 +10,10 @@ use App\Exceptions\ReceiptParseException;
 use App\Models\Category;
 use App\Models\History;
 use App\Models\Product;
+use App\Models\ProductCode;
 use App\Models\Shop;
 use App\Models\Unit;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class ProductRepository
@@ -48,7 +50,7 @@ class ProductRepository
             foreach ($receipt->items as $item) {
                 $categoryId = $this->categoryId($categories, $item->category, $fallbackId);
                 $unit = Unit::firstOrCreate(['name' => $item->unit]);
-                $product = $this->product($item, $categoryId, $unit->id);
+                $product = $this->product($item, $categoryId, $unit->id, $shop->id);
 
                 History::updateOrCreate(
                     [
@@ -74,13 +76,27 @@ class ProductRepository
     }
 
     /**
-     * Products are matched by name across all shops, the same as before.
+     * A line with an article code is matched by that code at that shop first,
+     * so a product the shop renames on its receipts stays one product. Without
+     * a code, or a code not seen yet, products are matched by name across all
+     * shops, as before — and a new code is then remembered for that product.
+     *
      * Note: `shop_id` is in Product::$fillable but the products table has no
      * such column, so it must not be passed here.
      */
-    private function product(ParsedItem $item, int $categoryId, int $unitId): Product
+    private function product(ParsedItem $item, int $categoryId, int $unitId, int $shopId): Product
     {
-        return Product::firstOrCreate(
+        $code = $item->code !== null ? trim($item->code) : '';
+
+        if ($code !== '') {
+            $known = ProductCode::with('product')->where('code', $code)->where('shop_id', $shopId)->first();
+
+            if ($known?->product) {
+                return $known->product;
+            }
+        }
+
+        $product = Product::firstOrCreate(
             ['name' => $item->name],
             [
                 'category_id' => $categoryId,
@@ -88,10 +104,16 @@ class ProductRepository
                 'count' => 1,
             ]
         );
+
+        if ($code !== '') {
+            ProductCode::firstOrCreate(['code' => $code, 'shop_id' => $shopId], ['product_id' => $product->id]);
+        }
+
+        return $product;
     }
 
     /**
-     * @param  \Illuminate\Support\Collection<string, int>  $categories
+     * @param  Collection<string, int>  $categories
      */
     private function categoryId($categories, string $name, int $fallbackId): int
     {
@@ -114,7 +136,7 @@ class ProductRepository
     }
 
     /**
-     * @param  \Illuminate\Support\Collection<string, int>  $categories
+     * @param  Collection<string, int>  $categories
      */
     private function fallbackCategoryId($categories, string $fallbackName): int
     {

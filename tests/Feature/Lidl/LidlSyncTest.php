@@ -9,6 +9,7 @@ use App\Models\Category;
 use App\Models\History;
 use App\Models\LidlAccount;
 use App\Models\Product;
+use App\Models\ProductCode;
 use App\Models\Shop;
 use App\Models\Unit;
 use App\Services\Lidl\LidlSync;
@@ -76,6 +77,11 @@ class LidlSyncTest extends TestCase
 
         $banana = $lines->firstWhere('product_id', Product::where('name', 'Banaani RFA')->value('id'));
         $this->assertEqualsWithDelta(0.834, (float) $banana->amount, 0.0001);
+
+        // Article codes are kept per shop: a real EAN and Lidl's own number for bananas.
+        $this->assertSame('Banaani RFA', ProductCode::where('code', '50005')->sole()->product->name);
+        $this->assertSame('Porkkana 1kg', ProductCode::where('code', '6415350000022')->sole()->product->name);
+        $this->assertSame(16, ProductCode::count()); // every article; the coupon line has none
 
         Queue::assertPushed(PushReceiptToWallet::class, 1);
         Telegraph::assertSent('Lidl Plus: saved 17 items — 29.69 EUR (2026-11-27)');

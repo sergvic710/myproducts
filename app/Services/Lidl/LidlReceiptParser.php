@@ -174,6 +174,7 @@ class LidlReceiptParser
     /**
      * One row per product: ProductRepository keys a receipt line on the product,
      * so a product printed on two lines would otherwise keep only the second.
+     * The same article code is the same product even under two names.
      *
      * @param  array<int, array<string, mixed>>  $items
      * @return array<int, array<string, mixed>>
@@ -183,7 +184,7 @@ class LidlReceiptParser
         $merged = [];
 
         foreach ($items as $item) {
-            $key = mb_strtolower($item['name']);
+            $key = $item['ean'] !== '' ? 'code:'.$item['ean'] : 'name:'.mb_strtolower($item['name']);
 
             if (! isset($merged[$key])) {
                 $merged[$key] = $item;

@@ -68,6 +68,7 @@ class LidlReceiptReader
             price: $line['price'],
             isDiscount: $line['discount'] > 0,
             discountPrice: $line['discount'],
+            code: $line['ean'] !== '' ? $line['ean'] : null,
         ), $lines->items);
 
         return new ParsedReceipt($shop, $date, $total, $items);

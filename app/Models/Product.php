@@ -2,16 +2,19 @@
 
 namespace App\Models;
 
+use Database\Factories\ProductFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
 
-
 class Product extends Model implements HasMedia
 {
-    /** @use HasFactory<\Database\Factories\ProductFactory> */
+    /** @use HasFactory<ProductFactory> */
     use HasFactory;
+
     use InteractsWithMedia;
 
     protected $fillable = [
@@ -22,12 +25,19 @@ class Product extends Model implements HasMedia
         'count',
     ];
 
-    public function category() : \Illuminate\Database\Eloquent\Relations\BelongsTo
+    public function category(): BelongsTo
     {
         return $this->BelongsTo(Category::class);
     }
-    public function unit() : \Illuminate\Database\Eloquent\Relations\BelongsTo
+
+    public function unit(): BelongsTo
     {
         return $this->BelongsTo(Unit::class);
+    }
+
+    /** Article codes shops print for this product (EAN or their own numbers). */
+    public function codes(): HasMany
+    {
+        return $this->hasMany(ProductCode::class);
     }
 }

@@ -26,6 +26,9 @@ final readonly class ParsedItem
         public float $price,
         public bool $isDiscount = false,
         public float $discountPrice = 0.0,
+        // The article code the shop printed (EAN or its own number), when the
+        // receipt carries one — Lidl Plus does, PDFs and photos do not.
+        public ?string $code = null,
     ) {}
 
     /**

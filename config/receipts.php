@@ -38,4 +38,32 @@ return [
     | Category used when a product does not fit any existing category.
     */
     'fallback_category' => 'default',
+
+    /*
+    | The categories `php artisan receipts:reset` creates after wiping the old
+    | ones. The reading model may only choose from categories that exist, so
+    | this list is what receipts get sorted into from then on — edit it before
+    | a reset. The fallback above is always added.
+    */
+    'categories' => [
+        'Vegetables',
+        'Fruit & Berries',
+        'Dairy & Eggs',
+        'Cheese',
+        'Meat & Poultry',
+        'Fish & Seafood',
+        'Sausages & Cold cuts',
+        'Bread & Bakery',
+        'Cereals, Pasta & Rice',
+        'Cans & Jars',
+        'Spices, Sauces & Oils',
+        'Frozen & ready meals',
+        'Snacks & Sweets',
+        'Coffee & Tea',
+        'Drinks',
+        'Alcohol',
+        'Household',
+        'Personal care',
+        'Deposits & Coupons', // pantti, Bonuskuponki and other basket-wide lines
+    ],
 ];
