@@ -33,6 +33,7 @@ class SGroupRemindTest extends TestCase
         $this->artisan('sgroup:remind')->assertSuccessful();
 
         Telegraph::assertSent('Time to fetch S-ryhmä receipts.', exact: false);
+        Telegraph::assertSent('/sgroup &lt;sessionId&gt; &lt;xsrf-token&gt;', exact: false);
     }
 
     public function test_it_stays_quiet_after_a_recent_fetch(): void

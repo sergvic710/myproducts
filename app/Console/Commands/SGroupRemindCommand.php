@@ -40,7 +40,7 @@ class SGroupRemindCommand extends Command
         TelegraphChat::find($latest->telegraph_chat_id)?->message(
             "Time to fetch S-ryhmä receipts.\n"
             ."Log in at s-etukortti.fi, copy the sessionId and xsrf-token cookies and send:\n"
-            .'/sgroup <sessionId> <xsrf-token>'
+            .'/sgroup &lt;sessionId&gt; &lt;xsrf-token&gt;'
         )->send();
 
         $this->info('Reminder sent.');

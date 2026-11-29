@@ -147,6 +147,8 @@ class SGroupBotCommandTest extends TestCase
         $this->command('/sgroup');
 
         Telegraph::assertSent('S-ryhmä receipts have not been fetched yet.', exact: false);
+        // Messages go out as Telegram HTML: a bare <sessionId> is an unknown tag and Telegram refuses the message.
+        Telegraph::assertSent('/sgroup &lt;sessionId&gt; &lt;xsrf-token&gt;', exact: false);
         $this->assertSame(0, SGroupSession::count());
     }
 
