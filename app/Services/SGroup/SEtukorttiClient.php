@@ -127,8 +127,10 @@ class SEtukorttiClient
             'Cookie' => "sessionId={$sid}; xsrf-token={$xsrf}",
             'x-csrf-token' => $xsrf,
             'Accept' => 'application/json',
-            'Origin' => 'https://www.s-etukortti.fi',
-            'Referer' => 'https://www.s-etukortti.fi/',
+            // Deliberately no Origin or Referer. The API runs a CORS check on
+            // Origin and answers a wrong one with 403 "Invalid CORS request" —
+            // "https://www.s-etukortti.fi" was refused. A server-to-server call
+            // is not a browser, sends none (as curl does), and is let through.
         ])->timeout((int) config('sgroup.timeout'));
     }
 }
