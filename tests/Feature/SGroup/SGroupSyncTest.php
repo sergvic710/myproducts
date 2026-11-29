@@ -88,6 +88,9 @@ class SGroupSyncTest extends TestCase
         // Cookies and the double-submit header went out as the site sends them.
         Http::assertSent(fn (Request $r): bool => $r->hasHeader('x-csrf-token', 'xsrf-secret')
             && str_contains($r->header('Cookie')[0], 'sessionId=sid-secret'));
+
+        // A wrong Origin is refused with 403 "Invalid CORS request"; send none, like curl.
+        Http::assertNotSent(fn (Request $r): bool => $r->hasHeader('Origin') || $r->hasHeader('Referer'));
     }
 
     public function test_a_saved_receipt_is_not_fetched_again(): void
