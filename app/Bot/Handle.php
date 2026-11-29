@@ -12,6 +12,7 @@ use App\Exceptions\WalletException;
 use App\Jobs\ProcessReceipt;
 use App\Models\History;
 use App\Models\SGroupSession;
+use App\Services\SGroup\LoginParser;
 use App\Services\SGroup\SGroupSync;
 use App\Services\ShoppingListService;
 use App\Services\Wallet\BudgetBakersClient;
@@ -203,34 +204,34 @@ class Handle extends WebhookHandler
             return;
         }
 
-        $parts = preg_split('/\s+/', trim($parameter), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        // The raw message, not Telegraph's $parameter: that one is cut after the
+        // first "@", which a pasted cURL command can contain.
+        $text = (string) preg_replace('/^\/sgroup(@\S+)?/i', '', trim((string) ($this->message?->text() ?? $parameter)));
 
-        if ($parts === []) {
+        if (trim($text) === '') {
             $this->chat->message($this->sgroupStatus())->send();
 
             return;
         }
 
-        $from = null;
+        $login = app(LoginParser::class)->parse($text);
 
-        if (count($parts) === 3 && preg_match('/^\d{4}-\d{2}-\d{2}$/', $parts[2])) {
-            $from = CarbonImmutable::parse(array_pop($parts));
-        }
-
-        if (count($parts) !== 2) {
+        if ($login === null) {
+            $this->forgetMessage();
             $this->chat->message(
-                "Send both cookies from s-etukortti.fi, separated by a space:\n/sgroup <sessionId> <xsrf-token>\n"
-                .'Add a date (YYYY-MM-DD) at the end to fetch older receipts too.'
+                "I could not find both cookies in that. Send either\n/sgroup <sessionId> <xsrf-token>\n"
+                ."or /sgroup followed by the whole \"Copy as cURL\" of a request to api.s-etukortti.fi.\n"
+                .'Add a date (YYYY-MM-DD) to fetch older receipts too.'
             )->send();
 
             return;
         }
 
-        [$sessionId, $xsrf] = $parts;
+        $from = $login['from'];
 
         $session = SGroupSession::create([
-            'session_id' => $sessionId,
-            'xsrf_token' => $xsrf,
+            'session_id' => $login['session_id'],
+            'xsrf_token' => $login['xsrf_token'],
             'telegraph_chat_id' => $this->chat->id,
         ]);
 
@@ -242,8 +243,9 @@ class Handle extends WebhookHandler
         // whole update, and with it the cookies, so any failure is a reply.
         // Only one cheap request runs here; the download itself is queued.
         try {
-            if (! $sync->check($session)) {
-                $this->chat->message("S-Etukortti did not accept that session. Log in again and send fresh cookies.\n"
+            if (($refused = $sync->check($session)) !== null) {
+                $this->chat->message("S-Etukortti did not accept that session ({$refused}).\n"
+                    ."Log in again and send fresh cookies.\n"
                     .'Copy them from DevTools → Network → a request to api.s-etukortti.fi → Copy as cURL, '
                     .'not URL-decoded from the Cookies panel.')->send();
 

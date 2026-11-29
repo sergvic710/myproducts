@@ -32,16 +32,20 @@ class SGroupSync
      * One cheap request: is this session usable right now? A refused one is
      * marked expired.
      */
-    public function check(SGroupSession $session): bool
+    /**
+     * @return string|null null when usable, otherwise what the API answered
+     */
+    public function check(SGroupSession $session): ?string
     {
         try {
             (new SEtukorttiClient($session))->receipts(CarbonImmutable::today(), CarbonImmutable::today());
 
-            return true;
-        } catch (SGroupSessionExpiredException) {
+            return null;
+        } catch (SGroupSessionExpiredException $e) {
+            Log::warning('S-Etukortti refused a new session.', ['session' => $session->id, 'answer' => $e->getMessage()]);
             $this->expire($session);
 
-            return false;
+            return $e->getMessage();
         }
     }
 
