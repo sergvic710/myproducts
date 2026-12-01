@@ -1,9 +1,12 @@
 <x-filament-widgets::widget>
-    <x-filament::section heading="Time to buy" :description="$list->candidateCount.' products predictable'">
+    <x-filament::section heading="Time to buy" :description="$list->trackedCount.' watched'">
         @if ($items === [])
             <p style="color: var(--gray-500); font-size: .875rem">
                 {{-- An empty list alone cannot tell these two apart. --}}
-                @if ($list->candidateCount === 0)
+                @if ($list->trackedCount === 0)
+                    No products are watched yet. Tick <b>Time to buy</b> for the ones you want
+                    reminders about in <a href="{{ \App\Filament\Resources\ProductResource::getUrl() }}" style="color: var(--primary-600); text-decoration: underline">Products</a>.
+                @elseif ($list->candidateCount === 0)
                     Nothing is predictable yet — a product needs
                     {{ config('shoplist.min_purchases') }} purchases on different days first.
                 @else

@@ -9,12 +9,15 @@ use Filament\Actions\BulkAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\SpatieMediaLibraryFileUpload;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\SpatieMediaLibraryImageColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -39,6 +42,9 @@ class ProductResource extends Resource
                 ->searchable()
                 ->preload()
                 ->createOptionForm([TextInput::make('name')->required()->maxLength(255)]),
+            Toggle::make('shoplist')
+                ->label('Time to buy')
+                ->helperText('Remind me when this runs out (dashboard and the bot\'s /shoplist). For a group, ticking any of its products is enough.'),
             Select::make('unit_id')
                 ->relationship('unit', 'name')
                 ->required(),
@@ -56,18 +62,31 @@ class ProductResource extends Resource
             ->columns([
                 SpatieMediaLibraryImageColumn::make('image')->collection('image'),
                 TextColumn::make('name')->searchable()->sortable(),
+                ToggleColumn::make('shoplist')->label('Time to buy')->sortable(),
                 TextColumn::make('group.name')->label('Group')->searchable()->sortable()->placeholder('—'),
                 TextColumn::make('category.name')->sortable(),
                 TextColumn::make('unit.name')->sortable(),
                 TextColumn::make('count')->sortable(),
             ])
             ->filters([
+                TernaryFilter::make('shoplist')->label('Time to buy'),
                 SelectFilter::make('product_group_id')->label('Group')->relationship('group', 'name')->searchable(),
                 Filter::make('no_group')
                     ->label('Without a group')
                     ->query(fn (Builder $query): Builder => $query->whereNull('product_group_id')),
             ])
             ->toolbarActions([
+                BulkAction::make('watch')
+                    ->label('Add to Time to buy')
+                    ->icon('heroicon-o-bell')
+                    ->action(fn (Collection $records) => $records->each(fn (Product $p) => $p->update(['shoplist' => true])))
+                    ->deselectRecordsAfterCompletion(),
+                BulkAction::make('unwatch')
+                    ->label('Remove from Time to buy')
+                    ->icon('heroicon-o-bell-slash')
+                    ->color('gray')
+                    ->action(fn (Collection $records) => $records->each(fn (Product $p) => $p->update(['shoplist' => false])))
+                    ->deselectRecordsAfterCompletion(),
                 BulkAction::make('setGroup')
                     ->label('Set group')
                     ->icon('heroicon-o-rectangle-stack')

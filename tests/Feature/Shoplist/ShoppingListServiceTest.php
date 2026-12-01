@@ -7,6 +7,7 @@ namespace Tests\Feature\Shoplist;
 use App\Models\Category;
 use App\Models\History;
 use App\Models\Product;
+use App\Models\ProductGroup;
 use App\Models\ProductSnooze;
 use App\Models\Shop;
 use App\Models\Unit;
@@ -43,6 +44,26 @@ class ShoppingListServiceTest extends TestCase
         $this->shop = Shop::create(['name' => 'Prisma']);
         $this->category = Category::create(['name' => 'default']);
         $this->unit = Unit::create(['name' => 'kpl']);
+    }
+
+    public function test_only_watched_products_are_predicted(): void
+    {
+        $this->bought('Milk', ['2026-09-01', '2026-09-08', '2026-09-15']);
+        $this->bought('Ham', ['2026-09-01', '2026-09-08', '2026-09-15'])->update(['shoplist' => false]);
+
+        $list = $this->service->due($this->day('2026-09-25'));
+
+        $this->assertSame(['Milk'], array_map(fn ($i) => $i->name, $list->all()));
+        $this->assertSame(1, $list->trackedCount);
+    }
+
+    public function test_a_group_is_watched_when_any_of_its_products_is(): void
+    {
+        $group = ProductGroup::create(['name' => 'Bananas']);
+        $this->bought('BANAANI', ['2026-09-01', '2026-09-15'])->update(['product_group_id' => $group->id]);
+        $this->bought('Banaani Chiquita', ['2026-09-08'])->update(['product_group_id' => $group->id, 'shoplist' => false]);
+
+        $this->assertSame('Bananas', $this->service->due($this->day('2026-09-25'))->overdue[0]->name);
     }
 
     public function test_it_ignores_a_product_with_fewer_than_three_purchase_dates(): void
@@ -388,6 +409,7 @@ class ShoppingListServiceTest extends TestCase
             'name' => $name,
             'category_id' => $this->category->id,
             'unit_id' => $this->unit->id,
+            'shoplist' => true,
         ]);
 
         foreach ($dates as $date) {
@@ -411,6 +433,7 @@ class ShoppingListServiceTest extends TestCase
             'name' => $name,
             'category_id' => $this->category->id,
             'unit_id' => $this->unit->id,
+            'shoplist' => true,
         ]);
 
         foreach ($dates as $date) {

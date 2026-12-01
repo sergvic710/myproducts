@@ -58,8 +58,17 @@ class ShoplistCommandTest extends TestCase
         $this->unit = Unit::create(['name' => 'kpl']);
     }
 
+    public function test_it_says_so_when_nothing_is_watched(): void
+    {
+        $this->command('/shoplist');
+
+        Telegraph::assertSent('No products are watched yet', exact: false);
+    }
+
     public function test_it_says_so_when_there_is_nothing_to_predict_from(): void
     {
+        $this->bought('Coffee', [$this->daysAgo(5)]);
+
         $this->command('/shoplist');
 
         Telegraph::assertSent('Nothing to predict yet', exact: false);
@@ -294,6 +303,7 @@ class ShoplistCommandTest extends TestCase
             'name' => $name,
             'category_id' => $this->category->id,
             'unit_id' => $this->unit->id,
+            'shoplist' => true,
         ]);
 
         foreach ($dates as $date) {
