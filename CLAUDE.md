@@ -39,6 +39,7 @@ php artisan telegraph:set-webhook    # point Telegram at this app
 php artisan telegraph:debug-webhook  # ask Telegram what it sees
 php artisan telegraph:unset-webhook
 php artisan bot:commands             # advertise the commands in the client command menu
+php artisan bot:chats                # who has written to the bot, and who is allowed
 
 # S-ryhmä receipts from S-Etukortti — normally just send /sgroup to the bot.
 # A login lasts ~30-45 min, so these only work right after a /sgroup:
@@ -106,6 +107,8 @@ A **photo is named after its contents** — `photo_<sha1 of the bytes, 32 chars>
 **Deprecated, still on disk:** `app/Services/Parser/Prisma.php` (pdfparser regex), `app/Services/Parser/Lidl.php` (OCR Space), `app/Services/AiService.php` (Mistral). Nothing calls them.
 
 **Telegram bot** is powered by `defstudio/telegraph`. Messages go out as Telegram HTML (`telegraph.default_parse_mode`): a literal `<` in a message — `/sgroup <sessionId>` — is an unknown tag and Telegram rejects the whole message, so write `&lt;…&gt;` and `htmlspecialchars()` anything from outside (an API's error text). Times in messages are shown in `config('app.display_timezone')` (Europe/Helsinki); the app and its database stay in UTC. The webhook handler is `App\Bot\Handle`. Documents and photos sent to the bot are stored to `storage/app/private/bot/docs/` (the `local` disk is rooted at `storage/app/private`) and queued for reading.
+
+**Webhook security** — `App\Http\Middleware\VerifyTelegramWebhook` (in `telegraph.webhook.middleware`) runs before Telegraph sees an update. *Secret*: `TELEGRAPH_WEBHOOK_SECRET` is registered by `telegraph:set-webhook` (deploy.sh runs it) and every request must carry it in `X-Telegram-Bot-Api-Secret-Token`, else 403 — Telegraph registers the token but never checks it, and its published config names the key `secret` while `registerWebhook()` reads `secret_token`, so the old setting did nothing. *Chats*: `TELEGRAM_ALLOWED_CHATS` (comma-separated ids, `bot:chats` lists them) — any other chat, or an update without one, gets 204 and is dropped (a 2xx, so Telegram does not retry). Each check is off while its env value is empty. Changing the secret needs `php artisan optimize` (config is cached) and `telegraph:set-webhook`; until both, Telegram's requests fail with 403 and are retried, not lost.
 
 A command is simply a public method on `Handle` — nothing registers it. `bot:commands` only advertises the list to Telegram for autocomplete. Callback buttons dispatch the same way, to a public method named by the button's `action`, which is why `/snooze` also exists as a typed command.
 
@@ -201,5 +204,5 @@ Tapping a button writes a `product_snoozes` row and **never a `History` row**; t
 
 - `Product::$fillable` lists `shop_id` but the `products` table has no such column — passing it throws
 - `MetricsService::getTotalSumByCategory()` only assigns `$dateStart`/`$dateEnd` inside `if (!$date)`, so passing a date errors
-- The Telegraph webhook has no secret and `allow_messages_from_unknown_chats` is `true`
+- Telegraph's own `allow_messages_from_unknown_chats` is still `true` (and unknown chats are stored); `TELEGRAM_ALLOWED_CHATS` is what actually keeps strangers out, so it must be set in production
 - The tests need `pdo_sqlite`. Without it (`php -m | grep sqlite`) the whole suite errors with "could not find driver" — run them in Docker, or install the extension
