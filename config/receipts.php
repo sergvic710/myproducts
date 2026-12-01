@@ -40,11 +40,13 @@ return [
     'fallback_category' => 'default',
 
     /*
-    | Put new products into groups ("Bananas", "Cucumbers") after each saved
-    | receipt — one small text request to the model above, queued. The
-    | shopping list predicts per group. See App\Services\ProductGrouper.
+    | Put new products into groups ("Bananas", "Cucumbers") automatically after
+    | each saved receipt — one small text request to the model above, queued.
+    | Off: in practice the model made far too many groups (Bread, Ham…), and
+    | only a handful of products need one. Groups are set by hand in the
+    | panel. See App\Services\ProductGrouper.
     */
-    'group_products' => (bool) env('RECEIPT_GROUP_PRODUCTS', true),
+    'group_products' => (bool) env('RECEIPT_GROUP_PRODUCTS', false),
     'group_batch' => (int) env('RECEIPT_GROUP_BATCH', 80),
 
     /*
