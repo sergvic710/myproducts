@@ -1,5 +1,11 @@
 <?php
 
+use App\Bot\Handle;
+use App\Http\Middleware\VerifyTelegramWebhook;
+use DefStudio\Telegraph\Models\TelegraphBot;
+use DefStudio\Telegraph\Models\TelegraphChat;
+use DefStudio\Telegraph\Storage\CacheStorageDriver;
+use DefStudio\Telegraph\Storage\FileStorageDriver;
 use DefStudio\Telegraph\Telegraph;
 
 return [
@@ -34,12 +40,12 @@ return [
          *
          * For reference, see https://docs.defstudio.it/telegraph/webhooks/overview
          */
-        'handler' => App\Bot\Handle::class,
+        'handler' => Handle::class,
 
         /*
          * Middleware to be applied to the webhook route
          */
-        'middleware' => [],
+        'middleware' => [VerifyTelegramWebhook::class],
 
         /*
          * Sets a custom domain when registering a webhook. This will allow a local telegram bot api server
@@ -56,10 +62,17 @@ return [
         'report_unknown_commands' => env('TELEGRAPH_REPORT_UNKNOWN_COMMANDS', true),
 
         /**
-         * secret token to be sent in a X-Telegram-Bot-Api-Secret-Token header
-         * to verify the authenticity of the webhook
+         * Secret token Telegram sends in the X-Telegram-Bot-Api-Secret-Token
+         * header. Registered by telegraph:set-webhook and checked on every
+         * request by App\Http\Middleware\VerifyTelegramWebhook — Telegraph
+         * itself only registers it, it never checks it.
+         *
+         * The key is `secret_token`: that is the one Telegraph's
+         * registerWebhook() reads. Its published config calls it `secret`,
+         * which nothing reads, so the env value used to be silently ignored.
+         * Allowed characters: A-Z a-z 0-9 _ -, up to 256.
          */
-        'secret' => env('TELEGRAPH_WEBHOOK_SECRET'),
+        'secret_token' => env('TELEGRAPH_WEBHOOK_SECRET'),
 
         /**
          * maximum allowed simultaneous connections to the webhook (defaults to 40)
@@ -95,6 +108,14 @@ return [
 
     'security' => [
         /*
+         * Telegram chat ids allowed to use the bot, comma separated
+         * (TELEGRAM_ALLOWED_CHATS). Updates from any other chat are dropped
+         * before the bot sees them. Empty = no restriction. `php artisan
+         * bot:chats` lists the chats that have written to the bot.
+         */
+        'allowed_chats' => array_values(array_filter(array_map('trim', explode(',', (string) env('TELEGRAM_ALLOWED_CHATS', ''))))),
+
+        /*
          * if enabled, allows callback queries from unregistered chats
          */
         'allow_callback_queries_from_unknown_chats' => true,
@@ -118,8 +139,8 @@ return [
      * Chat model must be or extend `DefStudio\Telegraph\Models\TelegraphChat::class`
      */
     'models' => [
-        'bot' => DefStudio\Telegraph\Models\TelegraphBot::class,
-        'chat' => DefStudio\Telegraph\Models\TelegraphChat::class,
+        'bot' => TelegraphBot::class,
+        'chat' => TelegraphChat::class,
     ],
 
     'storage' => [
@@ -134,7 +155,7 @@ return [
                  * Telegraph cache driver to be used, must implement
                  * DefStudio\Telegraph\Contracts\StorageDriver contract
                  */
-                'driver' => \DefStudio\Telegraph\Storage\FileStorageDriver::class,
+                'driver' => FileStorageDriver::class,
 
                 /*
                  * Laravel Storage disk to use. See /config/filesystems/disks for available disks
@@ -152,7 +173,7 @@ return [
                  * Telegraph cache driver to be used, must implement
                  * DefStudio\Telegraph\Contracts\StorageDriver contract
                  */
-                'driver' => \DefStudio\Telegraph\Storage\CacheStorageDriver::class,
+                'driver' => CacheStorageDriver::class,
 
                 /*
                  * Laravel Cache store to use. See /config/cache/stores for available stores
