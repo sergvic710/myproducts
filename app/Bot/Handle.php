@@ -280,7 +280,7 @@ class Handle extends WebhookHandler
             return "S-ryhmä receipts have not been fetched yet.\n".$how;
         }
 
-        $when = CarbonImmutable::parse($last)->timezone(config('app.timezone'))->format('j M H:i');
+        $when = CarbonImmutable::parse($last)->timezone(config('app.display_timezone'))->format('j M H:i');
 
         return "S-ryhmä receipts last fetched {$when}.\n"
             ."A login lasts only about half an hour, so each fetch needs a fresh one:\n".$how;
@@ -328,7 +328,7 @@ class Handle extends WebhookHandler
             $account = LidlAccount::active();
 
             if ($text === '' && $account) {
-                $last = $account->last_ok_at?->timezone(config('app.timezone'))->format('j M H:i') ?? 'not yet';
+                $last = $account->last_ok_at?->timezone(config('app.display_timezone'))->format('j M H:i') ?? 'not yet';
                 $this->chat->message("Lidl Plus is connected. Last successful fetch: {$last}.\n"
                     ."New receipts are fetched every four hours.\nSend /lidl login to connect again.")->send();
 

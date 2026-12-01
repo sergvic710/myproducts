@@ -111,11 +111,12 @@ class LidlBotCommandTest extends TestCase
 
     public function test_when_connected_lidl_alone_reports_the_status(): void
     {
-        LidlAccount::create(['refresh_token' => 'r', 'telegraph_chat_id' => $this->chatRowId]);
+        // Stored in UTC; shown in Helsinki time (UTC+2 in winter).
+        LidlAccount::create(['refresh_token' => 'r', 'telegraph_chat_id' => $this->chatRowId, 'last_ok_at' => '2026-11-29 21:19:00']);
 
         $this->command('/lidl');
 
-        Telegraph::assertSent('Lidl Plus is connected.', exact: false);
+        Telegraph::assertSent('Lidl Plus is connected. Last successful fetch: 29 Nov 23:19.', exact: false);
         $this->assertNull(cache()->get("lidl.login.{$this->chatRowId}"));
     }
 

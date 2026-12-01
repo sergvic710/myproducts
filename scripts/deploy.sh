@@ -9,7 +9,7 @@
 # no argument to deploy the tip of origin/main.
 #
 # Panels like Hestia install several PHP versions and a per-user Composer, so
-# the binaries can be pinned: PHP_BIN=/usr/bin/php8.4 COMPOSER_BIN=~/.composer/composer
+# the binaries can be pinned: PHP_BIN=/usr/bin/php8.3 COMPOSER_BIN=~/.composer/composer
 
 set -euo pipefail
 

@@ -18,7 +18,7 @@ jobs:
 
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.4'
+          php-version: '8.3'  # the version the server runs
           extensions: mbstring, pdo_sqlite, gd, intl, zip, exif, bcmath
           coverage: none
 
