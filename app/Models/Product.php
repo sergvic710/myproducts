@@ -23,7 +23,25 @@ class Product extends Model implements HasMedia
         'unit_id',
         'shop_id',
         'count',
+        'product_group_id',
+        'grouped_at',
     ];
+
+    protected $casts = [
+        'grouped_at' => 'datetime',
+    ];
+
+    protected static function booted(): void
+    {
+        // A group set or cleared by hand is a decision: mark it, so the
+        // automatic grouping never comes back and overrides it.
+        static::saving(function (Product $product): void {
+            if ($product->isDirty('product_group_id') && ! $product->isDirty('grouped_at')
+                && ($product->exists || $product->product_group_id !== null)) {
+                $product->grouped_at = now();
+            }
+        });
+    }
 
     public function category(): BelongsTo
     {
@@ -33,6 +51,12 @@ class Product extends Model implements HasMedia
     public function unit(): BelongsTo
     {
         return $this->BelongsTo(Unit::class);
+    }
+
+    /** What this product is across shops — see ProductGroup. */
+    public function group(): BelongsTo
+    {
+        return $this->belongsTo(ProductGroup::class, 'product_group_id');
     }
 
     /** Article codes shops print for this product (EAN or their own numbers). */

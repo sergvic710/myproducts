@@ -54,6 +54,9 @@ php artisan lidl:sync --from=2025-01-01 --quiet-chat     # backfill without a Te
 php artisan receipts:reset --dry-run                     # show what would go
 php artisan receipts:reset                               # asks before deleting
 
+# Product groups for the shopping list (new receipts are grouped on their own)
+php artisan products:group           # group every product not looked at yet, here and now
+
 # BudgetBakers Wallet
 php artisan wallet:accounts          # list Wallet accounts + check each shop's settings
 php artisan wallet:accounts --category=Groceries
@@ -166,6 +169,10 @@ A product needs three purchases on *distinct dates* before it is predictable (`C
 **No date arithmetic happens in SQL.** Production is MariaDB, tests are sqlite, and `DATEDIFF`/`julianday` each break the other engine — the database only groups and counts, Carbon does the rest.
 
 Tapping a button writes a `product_snoozes` row and **never a `History` row**; the bot invents no purchases. Only the day of the tap is stored, and the hide window is derived at read time against the *current* interval — a stored `snoozed_until` would freeze the interval as it was at the tap and drift out of agreement with it. There is deliberately no invalidation code: a purchase on or after the tap moves the due date to at least the end of the snooze window, so a snooze can never outlive the receipt that makes it irrelevant.
+
+**Product groups (`product_groups`)** — one habit, many names: "BANAANI" at Lidl, "Banaani Chiquita" at Prisma and "Luomubanaani" are all *Bananas*. `products.product_group_id` is optional; the shopping list predicts **per group** (dates of all members merged, still distinct per day, so cherry and plain tomatoes on one receipt are one trip) and per product for anything without a group. A grouped line shows the group's name; its button carries the member bought last, and snoozing it writes a snooze for **every member**, the latest of which hides the group. Groups are coarse on purpose — mini cucumbers are Cucumbers, cherry tomatoes are Tomatoes, organic goes with regular — because "out of cucumbers" does not care which kind.
+
+*Who groups.* `ProductGrouper` sends products never looked at (`grouped_at` null) to the receipt model in one text request per batch (`RECEIPT_GROUP_BATCH`, 80), with the existing group names to reuse; an answered product is marked even when left without a group (deposits, coupons, unknowns), so nothing is asked twice. `saveReceipt()` queues `AssignProductGroups` after commit whenever an ungrouped product exists — unique until it starts, one batch per run, re-queues itself while more are pending, and a failed request only logs, so grouping can never fail a receipt. `products:group` does the same in-process for a backfill. `RECEIPT_GROUP_PRODUCTS=false` turns it off (phpunit.xml does, so the receipt suites' `Prism::fake` sequences stay as they are). *By hand*: the Filament product form, the products table's bulk *Set group*, and *Product groups* (rename, *Merge into…*, delete — products just lose the group). Setting or clearing `product_group_id` stamps `grouped_at` in `Product::booted()`, so the model never overrides a person. `receipts:reset` deletes the groups too.
 
 `/shoplist` answers only chats that have used the bot before (`Handle::isKnownChat()`). Since unknown chats are allowed and auto-stored, that stops a passer-by, not someone determined — tightening it means an allowlist of chat ids, and that one method is where it would go.
 

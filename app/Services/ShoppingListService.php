@@ -7,6 +7,7 @@ namespace App\Services;
 use App\DataObjects\DueProduct;
 use App\DataObjects\ShoppingList;
 use App\Models\Product;
+use App\Models\ProductGroup;
 use App\Models\ProductSnooze;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -28,14 +29,17 @@ final class ShoppingListService
     {
         $today = ($today ?? CarbonImmutable::now())->startOfDay();
 
-        $candidates = $this->candidates();
+        $minPurchases = (int) config('shoplist.min_purchases');
+        $series = array_filter(
+            $this->series(),
+            static fn (array $s): bool => count($s['dates']) >= $minPurchases,
+        );
 
-        if ($candidates === []) {
+        if ($series === []) {
             return new ShoppingList([], [], 0, 0);
         }
 
-        $dates = $this->purchaseDates($candidates);
-        $snoozes = $this->snoozes($candidates);
+        $snoozes = $this->snoozes(array_merge(...array_column($series, 'products')));
 
         $overdue = [];
         $dueSoon = [];
@@ -46,7 +50,8 @@ final class ShoppingListService
         $staleFactor = (float) config('shoplist.stale_factor');
         $staleFloor = (int) config('shoplist.stale_floor_days');
 
-        foreach ($dates as $productId => $productDates) {
+        foreach ($series as $item) {
+            $productDates = $item['dates'];
             $interval = $this->interval($productDates);
 
             if ($interval === null || $interval > $maxInterval) {
@@ -75,7 +80,8 @@ final class ShoppingListService
 
             // A snooze hides the item for one more of its own cycles, measured
             // from the tap and against the interval as it stands right now.
-            $snoozedAt = $snoozes[$productId] ?? null;
+            // For a group, the latest tap on any of its products counts.
+            $snoozedAt = $this->latestSnooze($snoozes, $item['products']);
 
             if ($snoozedAt !== null && $today->lessThan($snoozedAt->addDays($interval))) {
                 $snoozedCount++;
@@ -83,20 +89,21 @@ final class ShoppingListService
                 continue;
             }
 
-            $item = new DueProduct(
-                productId: $productId,
+            $entry = new DueProduct(
+                productId: $item['latest'],
                 name: '',
                 intervalDays: $interval,
                 daysSince: $daysSince,
                 lastPurchase: $lastPurchase,
                 dueDate: $lastPurchase->addDays($interval),
                 ratio: $ratio,
+                groupId: $item['group'],
             );
 
-            if ($item->isOverdue()) {
-                $overdue[] = $item;
+            if ($entry->isOverdue()) {
+                $overdue[] = $entry;
             } else {
-                $dueSoon[] = $item;
+                $dueSoon[] = $entry;
             }
         }
 
@@ -105,15 +112,20 @@ final class ShoppingListService
         return new ShoppingList(
             overdue: $overdue,
             dueSoon: $dueSoon,
-            candidateCount: count($candidates),
+            candidateCount: count($series),
             snoozedCount: $snoozedCount,
         );
     }
 
     /**
-     * Hide a product for roughly one more of its own cycles.
+     * Hide a product — or its whole group — for roughly one more cycle.
      *
-     * Returns the product as it looked when it was dismissed, so the caller can
+     * The bot's button carries one product id; when that product is in a
+     * group, every product of the group is snoozed, since the list shows the
+     * group as one line and a tap means "I have bananas", not "I have this
+     * brand of bananas".
+     *
+     * Returns the item as it looked when it was dismissed, so the caller can
      * say what it just did without asking again. Null means the id is not a
      * product with enough history to be on the list in the first place.
      */
@@ -121,23 +133,36 @@ final class ShoppingListService
     {
         $today = ($today ?? CarbonImmutable::now())->startOfDay();
 
-        $dates = $this->purchaseDates([$productId]);
+        $product = Product::find($productId);
 
-        if (! isset($dates[$productId])) {
+        if ($product === null) {
             return null;
         }
 
-        $productDates = $dates[$productId];
+        $members = $product->product_group_id !== null
+            ? Product::where('product_group_id', $product->product_group_id)->pluck('id')->map(static fn ($id): int => (int) $id)->all()
+            : [$productId];
+
+        $series = $this->series($members);
+        $item = reset($series);
+
+        if ($item === false) {
+            return null;
+        }
+
+        $productDates = $item['dates'];
         $interval = $this->interval($productDates);
 
         if ($interval === null) {
             return null;
         }
 
-        ProductSnooze::updateOrCreate(
-            ['product_id' => $productId],
-            ['snoozed_at' => $today->toDateString()],
-        );
+        foreach ($members as $member) {
+            ProductSnooze::updateOrCreate(
+                ['product_id' => $member],
+                ['snoozed_at' => $today->toDateString()],
+            );
+        }
 
         $lastPurchase = $productDates[count($productDates) - 1];
         $daysSince = max(0, (int) $lastPurchase->diffInDays($today));
@@ -151,6 +176,7 @@ final class ShoppingListService
                 lastPurchase: $lastPurchase,
                 dueDate: $lastPurchase->addDays($interval),
                 ratio: $daysSince / $interval,
+                groupId: $item['group'],
             ),
         ], []);
 
@@ -158,22 +184,85 @@ final class ShoppingListService
     }
 
     /**
-     * Products bought on enough separate days to have a habit.
+     * Purchase dates per thing-you-buy: per group for grouped products, per
+     * product for the rest. Bananas from Lidl on Monday and from Prisma on
+     * Friday are two trips of one habit, which is the whole point of groups.
      *
-     * COUNT(DISTINCT date), not COUNT(*): the same product on two lines of one
-     * receipt, or from two shops on one afternoon, is one shopping trip.
+     * Dates are distinct per series — COUNT(DISTINCT date), done in PHP — so
+     * the same product on two lines of one receipt, or two kinds of tomato on
+     * one afternoon, is one shopping trip.
      *
-     * @return list<int>
+     * `latest` is the product bought most recently: the one a bot button
+     * carries, and the name shown for a product without a group.
+     *
+     * @param  list<int>|null  $productIds  limit to these products
+     * @return array<string, array{dates: list<CarbonImmutable>, products: list<int>, latest: int, group: ?int}>
      */
-    private function candidates(): array
+    private function series(?array $productIds = null): array
     {
-        return $this->purchases()
-            ->select('product_id')
-            ->groupBy('product_id')
-            ->havingRaw('COUNT(DISTINCT date) >= ?', [(int) config('shoplist.min_purchases')])
-            ->pluck('product_id')
-            ->map(static fn ($id): int => (int) $id)
-            ->all();
+        $query = $this->purchases()
+            ->join('products', 'products.id', '=', 'histories.product_id')
+            ->select('histories.product_id', 'histories.date', 'products.product_group_id')
+            ->whereNotNull('histories.date')
+            ->groupBy('histories.product_id', 'histories.date', 'products.product_group_id')
+            ->orderBy('histories.date')
+            ->orderBy('histories.product_id');
+
+        if ($productIds !== null) {
+            if ($productIds === []) {
+                return [];
+            }
+
+            $query->whereIn('histories.product_id', $productIds);
+        }
+
+        $series = [];
+
+        foreach ($query->get() as $row) {
+            // histories.date has no cast on the model, so it arrives as a
+            // string. A row we cannot read is skipped rather than allowed to
+            // take the whole command down.
+            $date = $this->parseDate((string) $row->date);
+
+            if ($date === null) {
+                continue;
+            }
+
+            $productId = (int) $row->product_id;
+            $groupId = $row->product_group_id !== null ? (int) $row->product_group_id : null;
+            $key = $groupId !== null ? 'g'.$groupId : 'p'.$productId;
+
+            $series[$key] ??= ['dates' => [], 'products' => [], 'latest' => $productId, 'group' => $groupId];
+            $series[$key]['dates'][$date->toDateString()] = $date;
+            $series[$key]['products'][$productId] = $productId;
+            // Rows come oldest first, so the last one seen is the latest.
+            $series[$key]['latest'] = $productId;
+        }
+
+        foreach ($series as $key => $item) {
+            ksort($item['dates']);
+            $series[$key]['dates'] = array_values($item['dates']);
+            $series[$key]['products'] = array_values($item['products']);
+        }
+
+        return $series;
+    }
+
+    /**
+     * @param  array<int, CarbonImmutable>  $snoozes
+     * @param  list<int>  $productIds
+     */
+    private function latestSnooze(array $snoozes, array $productIds): ?CarbonImmutable
+    {
+        $latest = null;
+
+        foreach ($productIds as $id) {
+            if (isset($snoozes[$id]) && ($latest === null || $snoozes[$id]->greaterThan($latest))) {
+                $latest = $snoozes[$id];
+            }
+        }
+
+        return $latest;
     }
 
     /**
@@ -191,44 +280,7 @@ final class ShoppingListService
      */
     private function purchases(): Builder
     {
-        return DB::table('histories')->where('total', '>', 0);
-    }
-
-    /**
-     * @param  list<int>  $productIds
-     * @return array<int, list<CarbonImmutable>> product id => ascending distinct dates
-     */
-    private function purchaseDates(array $productIds): array
-    {
-        if ($productIds === []) {
-            return [];
-        }
-
-        $rows = $this->purchases()
-            ->select('product_id', 'date')
-            ->whereIn('product_id', $productIds)
-            ->whereNotNull('date')
-            ->groupBy('product_id', 'date')
-            ->orderBy('product_id')
-            ->orderBy('date')
-            ->get();
-
-        $dates = [];
-
-        foreach ($rows as $row) {
-            // histories.date has no cast on the model, so it arrives as a
-            // string. A row we cannot read is skipped rather than allowed to
-            // take the whole command down.
-            $date = $this->parseDate((string) $row->date);
-
-            if ($date === null) {
-                continue;
-            }
-
-            $dates[(int) $row->product_id][] = $date;
-        }
-
-        return $dates;
+        return DB::table('histories')->where('histories.total', '>', 0);
     }
 
     private function parseDate(string $value): ?CarbonImmutable
@@ -323,15 +375,22 @@ final class ShoppingListService
         }
 
         $names = Product::query()->whereIn('id', $ids)->pluck('name', 'id');
+        $groupIds = array_filter(array_map(static fn (DueProduct $item): ?int => $item->groupId, array_merge($overdue, $dueSoon)));
+        $groupNames = $groupIds === [] ? collect() : ProductGroup::query()->whereIn('id', $groupIds)->pluck('name', 'id');
 
+        // A group is shown by its own name — "Bananas", not whichever brand
+        // happened to be bought last.
         $name = static fn (DueProduct $item): DueProduct => new DueProduct(
             productId: $item->productId,
-            name: (string) ($names[$item->productId] ?? ''),
+            name: (string) ($item->groupId !== null && isset($groupNames[$item->groupId])
+                ? $groupNames[$item->groupId]
+                : ($names[$item->productId] ?? '')),
             intervalDays: $item->intervalDays,
             daysSince: $item->daysSince,
             lastPurchase: $item->lastPurchase,
             dueDate: $item->dueDate,
             ratio: $item->ratio,
+            groupId: $item->groupId,
         );
 
         $overdue = $this->sorted(array_map($name, $overdue));
