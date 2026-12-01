@@ -229,11 +229,13 @@ class ShoplistCommandTest extends TestCase
         Telegraph::assertSent('how far back', exact: false);
     }
 
-    public function test_ordinary_text_still_gets_the_upload_hint(): void
+    public function test_ordinary_text_is_a_price_question_with_the_upload_hint_when_nothing_matches(): void
     {
+        \Prism\Prism\Prism::fake([\Prism\Prism\Testing\StructuredResponseFake::make()->withStructured(['terms' => []])]);
+
         $this->text('hello');
 
-        Telegraph::assertSent('Send me a receipt: a PDF file or a photo.');
+        Telegraph::assertSent('To save a receipt, send a PDF or a photo.', exact: false);
     }
 
     public function test_a_bare_snooze_command_is_harmless(): void
