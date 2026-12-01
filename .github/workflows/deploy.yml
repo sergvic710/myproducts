@@ -36,22 +36,11 @@ jobs:
           cp .env.example .env
           php artisan key:generate
 
-      # Unit + every feature suite this app owns. The paths are listed rather
-      # than running the whole directory because the stock Breeze tests
-      # (ExampleTest, ProfileTest, Auth) target routes this app no longer has
-      # and are known to fail — see CLAUDE.md. A new suite has to be added
-      # here or it never runs.
+      # The whole suite: the stock Breeze tests that used to fail are gone
+      # with the Blade pages, so a new suite runs without being listed here.
       - name: Run tests
         run: |
-          php artisan test \
-            tests/Unit \
-            tests/Feature/Receipt \
-            tests/Feature/Shoplist \
-            tests/Feature/Wallet \
-            tests/Feature/CheckHistory \
-            tests/Feature/Dashboard \
-            tests/Feature/SGroup \
-            tests/Feature/Lidl
+          php artisan test
 
   deploy:
     needs: test

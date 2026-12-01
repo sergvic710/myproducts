@@ -204,20 +204,47 @@ class DashboardTest extends TestCase
         $this->assertSame('Dairy', array_key_first($byCategory));
     }
 
-    public function test_the_dashboard_page_renders(): void
+    public function test_the_dashboard_is_the_site_root(): void
     {
         $this->line('Milk', '2026-09-03', 2.50, 'a.pdf', 'Dairy');
 
-        // The CI test job never builds the assets — that happens in the deploy
-        // job — so @vite in layouts.main would throw on a missing manifest.
-        $this->withoutVite();
-
-        $response = $this->actingAs(User::factory()->create())->get(route('dashboard'));
+        $response = $this->actingAs($this->owner())->get('/');
 
         $response->assertOk();
+        $response->assertSee('Spent in');
         $response->assertSee('Spending by category');
         $response->assertSee('Time to buy');
         $response->assertSee('Latest receipts');
+        $response->assertSee('a.pdf'); // the receipt row's tooltip
+    }
+
+    public function test_a_guest_is_sent_to_the_login_page(): void
+    {
+        $this->get('/')->assertRedirect('/login');
+        $this->get('/login')->assertOk();
+    }
+
+    public function test_the_old_pages_are_gone(): void
+    {
+        // Their routes were Breeze's, including an open /register.
+        $this->get('/register')->assertNotFound();
+        $this->actingAs($this->owner())->get('/history/import')->assertNotFound();
+    }
+
+    public function test_a_product_page_shows_its_price_history(): void
+    {
+        $this->line('Milk', '2026-09-03', 2.50, 'a.pdf', 'Dairy');
+
+        $this->actingAs($this->owner())
+            ->get('/products/'.Product::where('name', 'Milk')->value('id').'/edit')
+            ->assertOk()
+            ->assertSee('Price history');
+    }
+
+    private function owner(): User
+    {
+        // canAccessPanel() lets this one user in.
+        return User::factory()->create(['name' => 'Sergei']);
     }
 
     private function walletRecord(string $filename, string $status, string $date): void

@@ -70,7 +70,7 @@ The app runs in Docker with MariaDB. The DB host is `db`, user `superuser`. Use 
 
 `.github/workflows/deploy.yml` runs on every push to `main` (and by hand via *Run workflow*):
 
-1. **test** — PHP 8.3 (the server's version), `php artisan test` over `tests/Unit` and the `Receipt`, `Shoplist`, `Wallet`, `CheckHistory` and `Dashboard` feature suites. The paths are listed one by one so the stock Breeze tests stay out (see Known Issues) — which also means **a new suite runs nowhere until it is added to `deploy.yml`**.
+1. **test** — PHP 8.3 (the server's version), the whole `php artisan test` suite.
 2. **deploy** (only if tests pass, GitHub environment `production`) — builds Vite assets, rsyncs `public/build/` to the server, runs `scripts/deploy.sh <sha>` over SSH, then smoke-tests `<APP_URL>/up` (repository variable `APP_URL`, default `https://groceapp.codetandem.com`).
 
 Production: https://groceapp.codetandem.com/
@@ -158,7 +158,7 @@ Setup: generate a personal token at `web.budgetbakers.com/settings/mcp-server` a
 
 **Product codes (`product_codes`)** — article codes printed on receipts, per shop: `product_id`, `shop_id`, `code`, unique on (code, shop). Per shop rather than a column on `products`, because only some codes are real EANs (6413467282508 is the same everywhere) while Lidl's weighed goods, bakery and own lines carry short internal numbers (50005 bananas, 0121471 croissant) that mean something only at Lidl, and one product gathers several codes over time. `ProductRepository::product()` looks a line up by its code at that shop first, then by name as before, and remembers a new code for the product it lands on — so a product a shop renames on its receipts stays one product. Only Lidl Plus supplies codes; PDFs, photos and S-Etukortti receipts carry none (`ParsedItem::$code` stays null).
 
-**Starting over (`receipts:reset`)** — deletes `product_snoozes`, `histories`, `product_codes`, `wallet_records`, `products` and `categories` (with their Media Library images), then creates `config('receipts.categories')` plus the fallback, since the parsers may only choose categories that exist. Keeps shops, units, the Lidl Plus and S-Etukortti logins, users, the bot's chats and the receipt files. `--dry-run` only counts; without `--force` it asks. Irreversible — back the database up first. Afterwards reload: `php artisan lidl:sync --from=… --quiet-chat`, `/sgroup <cURL> <date>`, other shops' photos again. **Do not press the Google Drive sync afterwards** unless that is meant: `ImportHistoryService::sync()` dedupes on filename only, so it would re-import every old file, including Lidl and S-ryhmä receipts the APIs have just loaded.
+**Starting over (`receipts:reset`)** — deletes `product_snoozes`, `histories`, `product_codes`, `wallet_records`, `products` and `categories` (with their Media Library images), then creates `config('receipts.categories')` plus the fallback, since the parsers may only choose categories that exist. Keeps shops, units, the Lidl Plus and S-Etukortti logins, users, the bot's chats and the receipt files. `--dry-run` only counts; without `--force` it asks. Irreversible — back the database up first. Afterwards reload: `php artisan lidl:sync --from=… --quiet-chat`, `/sgroup <cURL> <date>`, other shops' photos again. **Do not run the Google Drive sync afterwards** (it has no button any more; only code calls it) unless that is meant: `ImportHistoryService::sync()` dedupes on filename only, so it would re-import every old file, including Lidl and S-ryhmä receipts the APIs have just loaded.
 
 **Analytics** — `app/Services/MetricsService.php` aggregates spending by category for the current month.
 
@@ -176,7 +176,11 @@ Tapping a button writes a `product_snoozes` row and **never a `History` row**; t
 
 `/shoplist` answers only chats that have used the bot before (`Handle::isKnownChat()`). Since unknown chats are allowed and auto-stored, that stops a passer-by, not someone determined — tightening it means an allowlist of chat ids, and that one method is where it would go.
 
-**Frontend** — Blade + Tailwind CSS + Alpine.js + Flowbite. Assets bundled via Vite.
+**Web UI = the Filament panel, at the site root** (`AdminPanelProvider`, `path('')`, Filament's own `/login` and `/profile`, light mode only). There are no routes of our own in `routes/web.php`; the old Blade pages and Breeze auth (with its open `/register`) are gone. Only the user named in `User::canAccessPanel()` gets in.
+
+- *Dashboard* — `App\Filament\Pages\Dashboard` with the widgets in `app/Filament/Widgets`, listed explicitly in `getWidgets()` so order is fixed and nothing arrives by discovery: `PipelineStatus` (last receipt, queue, failed jobs, Wallet), `SpendingOverview` (stats), `CategorySpending`, `TimeToBuy`, `LatestReceipts`. Data comes from `DashboardService`, `MetricsService` and `ShoppingListService`. Widgets are `$isLazy = false` — the queries are cheap, and lazy ones render as empty placeholders (also in tests).
+- *Styling* — Filament v4 ships precompiled CSS containing only its own classes, and the app's Tailwind is v3 (a custom Filament theme needs v4). So the widget views use Filament components (`x-filament::section`, `x-filament::badge`) plus **inline styles** with Filament's palette variables (`var(--gray-500)`, `var(--danger-600)`); an arbitrary Tailwind class in them would silently do nothing.
+- *Old pages* — the product price chart was ported as `ProductResource\Widgets\PriceHistory` on the product edit page. The Google Drive import button was deliberately not: `ImportHistoryService::sync()` stays in the code but has no button.
 
 ## Key Integrations
 
@@ -195,5 +199,4 @@ Tapping a button writes a `product_snoozes` row and **never a `History` row**; t
 - `Product::$fillable` lists `shop_id` but the `products` table has no such column — passing it throws
 - `MetricsService::getTotalSumByCategory()` only assigns `$dateStart`/`$dateEnd` inside `if (!$date)`, so passing a date errors
 - The Telegraph webhook has no secret and `allow_messages_from_unknown_chats` is `true`
-- `tests/Feature/ExampleTest.php` and `ProfileTest.php` are stock Breeze tests for routes this app no longer has; they fail
 - The tests need `pdo_sqlite`. Without it (`php -m | grep sqlite`) the whole suite errors with "could not find driver" — run them in Docker, or install the extension

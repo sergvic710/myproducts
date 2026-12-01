@@ -87,6 +87,11 @@ class ProductResource extends Resource
             ]);
     }
 
+    public static function getWidgets(): array
+    {
+        return [ProductResource\Widgets\PriceHistory::class];
+    }
+
     public static function getPages(): array
     {
         return [
