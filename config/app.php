@@ -68,6 +68,12 @@ return [
     'timezone' => env('APP_TIMEZONE', 'UTC'),
 
     /*
+    | Times shown to people (bot messages) are converted to this zone. The app
+    | itself keeps UTC above: timestamps in the database stay comparable.
+    */
+    'display_timezone' => env('APP_DISPLAY_TIMEZONE', 'Europe/Helsinki'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
     |--------------------------------------------------------------------------
