@@ -125,6 +125,7 @@ class ProductGroupListTest extends TestCase
             'name' => $name,
             'category_id' => $this->category->id,
             'unit_id' => $this->unit->id,
+            'shoplist' => true,
             'product_group_id' => $group?->id,
         ]);
 

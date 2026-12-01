@@ -589,6 +589,11 @@ class Handle extends WebhookHandler
 
     private function format(ShoppingList $list): string
     {
+        if ($list->trackedCount === 0) {
+            return 'No products are watched yet. Tick <b>Time to buy</b> for the products '
+                .'you want reminders about, in Products on the site.';
+        }
+
         if ($list->candidateCount === 0) {
             return 'Nothing to predict yet. I need three purchases of a product on three '
                 .'different days before I can guess when it runs out.';

@@ -165,6 +165,8 @@ Setup: generate a personal token at `web.budgetbakers.com/settings/mcp-server` a
 
 **Time to buy (`/shoplist`)** — `app/Services/ShoppingListService.php` predicts what is running out from the gaps between purchases, and the bot lists it with a tap-to-skip button per item.
 
+**Opt-in: only watched products are predicted** — `products.shoplist` (the *Time to buy* toggle in the Products table and form, bulk *Add to / Remove from Time to buy*, a ternary filter). Most lines on a receipt are not worth a reminder, so the default is off and a new product is never watched until a person ticks it. A group is watched when any of its products is. `ShoppingList::$trackedCount` (count of watched products) lets the bot and the dashboard tell "nothing watched yet" apart from "nothing predictable yet".
+
 A product needs three purchases on *distinct dates* before it is predictable (`COUNT(DISTINCT date)`, so two lines of one receipt are one trip). Its interval is the **median of the recent gaps**, not the mean: grocery data is full of outliers, and a habit that changes should be followed rather than averaged with its own past. Items are dropped when the interval looks seasonal or the product looks abandoned — both rules are needed, and both are in `config/shoplist.php` along with every other threshold, which are guesses until they meet a year of receipts.
 
 **No date arithmetic happens in SQL.** Production is MariaDB, tests are sqlite, and `DATEDIFF`/`julianday` each break the other engine — the database only groups and counts, Carbon does the rest.

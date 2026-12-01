@@ -30,13 +30,17 @@ final class ShoppingListService
         $today = ($today ?? CarbonImmutable::now())->startOfDay();
 
         $minPurchases = (int) config('shoplist.min_purchases');
+        $trackedCount = Product::where('shoplist', true)->count();
+
+        // Only what was ticked for Time to buy; a group counts when any of
+        // its products is ticked.
         $series = array_filter(
             $this->series(),
-            static fn (array $s): bool => count($s['dates']) >= $minPurchases,
+            static fn (array $s): bool => $s['tracked'] && count($s['dates']) >= $minPurchases,
         );
 
         if ($series === []) {
-            return new ShoppingList([], [], 0, 0);
+            return new ShoppingList([], [], 0, 0, $trackedCount);
         }
 
         $snoozes = $this->snoozes(array_merge(...array_column($series, 'products')));
@@ -114,6 +118,7 @@ final class ShoppingListService
             dueSoon: $dueSoon,
             candidateCount: count($series),
             snoozedCount: $snoozedCount,
+            trackedCount: $trackedCount,
         );
     }
 
@@ -196,15 +201,15 @@ final class ShoppingListService
      * carries, and the name shown for a product without a group.
      *
      * @param  list<int>|null  $productIds  limit to these products
-     * @return array<string, array{dates: list<CarbonImmutable>, products: list<int>, latest: int, group: ?int}>
+     * @return array<string, array{dates: list<CarbonImmutable>, products: list<int>, latest: int, group: ?int, tracked: bool}>
      */
     private function series(?array $productIds = null): array
     {
         $query = $this->purchases()
             ->join('products', 'products.id', '=', 'histories.product_id')
-            ->select('histories.product_id', 'histories.date', 'products.product_group_id')
+            ->select('histories.product_id', 'histories.date', 'products.product_group_id', 'products.shoplist')
             ->whereNotNull('histories.date')
-            ->groupBy('histories.product_id', 'histories.date', 'products.product_group_id')
+            ->groupBy('histories.product_id', 'histories.date', 'products.product_group_id', 'products.shoplist')
             ->orderBy('histories.date')
             ->orderBy('histories.product_id');
 
@@ -232,7 +237,8 @@ final class ShoppingListService
             $groupId = $row->product_group_id !== null ? (int) $row->product_group_id : null;
             $key = $groupId !== null ? 'g'.$groupId : 'p'.$productId;
 
-            $series[$key] ??= ['dates' => [], 'products' => [], 'latest' => $productId, 'group' => $groupId];
+            $series[$key] ??= ['dates' => [], 'products' => [], 'latest' => $productId, 'group' => $groupId, 'tracked' => false];
+            $series[$key]['tracked'] = $series[$key]['tracked'] || (bool) $row->shoplist;
             $series[$key]['dates'][$date->toDateString()] = $date;
             $series[$key]['products'][$productId] = $productId;
             // Rows come oldest first, so the last one seen is the latest.
