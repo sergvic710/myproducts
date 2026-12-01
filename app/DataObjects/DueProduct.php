@@ -7,7 +7,10 @@ namespace App\DataObjects;
 use Carbon\CarbonImmutable;
 
 /**
- * One product the purchase history says is running out.
+ * One product — or product group — the purchase history says is running out.
+ *
+ * For a group, `productId` is the member bought most recently (what the bot's
+ * snooze button carries) and `name` is the group's name.
  *
  * `intervalDays` is the median of the recent gaps between purchases, not the
  * mean: a product bought weekly for a year and then forgotten for eight months
@@ -25,6 +28,7 @@ final readonly class DueProduct
         public CarbonImmutable $lastPurchase,
         public CarbonImmutable $dueDate,
         public float $ratio,
+        public ?int $groupId = null,
     ) {}
 
     public function isOverdue(): bool

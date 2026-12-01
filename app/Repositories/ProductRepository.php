@@ -7,6 +7,7 @@ namespace App\Repositories;
 use App\DataObjects\ParsedItem;
 use App\DataObjects\ParsedReceipt;
 use App\Exceptions\ReceiptParseException;
+use App\Jobs\AssignProductGroups;
 use App\Models\Category;
 use App\Models\History;
 use App\Models\Product;
@@ -44,7 +45,7 @@ class ProductRepository
         $fallbackName = (string) config('receipts.fallback_category');
         $fallbackId = $this->fallbackCategoryId($categories, $fallbackName);
 
-        return DB::transaction(function () use ($receipt, $filename, $shop, $categories, $fallbackId): int {
+        $saved = DB::transaction(function () use ($receipt, $filename, $shop, $categories, $fallbackId): int {
             $saved = 0;
 
             foreach ($receipt->items as $item) {
@@ -73,6 +74,14 @@ class ProductRepository
 
             return $saved;
         });
+
+        // New products get a group ("Bananas") in the background, so a slow or
+        // failing model never holds up or fails the receipt itself.
+        if (config('receipts.group_products') && Product::whereNull('grouped_at')->exists()) {
+            AssignProductGroups::dispatch()->afterCommit();
+        }
+
+        return $saved;
     }
 
     /**

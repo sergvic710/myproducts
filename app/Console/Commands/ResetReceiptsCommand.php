@@ -31,7 +31,7 @@ class ResetReceiptsCommand extends Command
     protected $description = 'Delete all purchase history, products and categories, and recreate the category list';
 
     /** Tables wiped, in an order the foreign keys allow. */
-    private const TABLES = ['product_snoozes', 'histories', 'product_codes', 'wallet_records', 'products', 'categories'];
+    private const TABLES = ['product_snoozes', 'histories', 'product_codes', 'wallet_records', 'products', 'product_groups', 'categories'];
 
     public function handle(): int
     {

@@ -40,6 +40,14 @@ return [
     'fallback_category' => 'default',
 
     /*
+    | Put new products into groups ("Bananas", "Cucumbers") after each saved
+    | receipt — one small text request to the model above, queued. The
+    | shopping list predicts per group. See App\Services\ProductGrouper.
+    */
+    'group_products' => (bool) env('RECEIPT_GROUP_PRODUCTS', true),
+    'group_batch' => (int) env('RECEIPT_GROUP_BATCH', 80),
+
+    /*
     | The categories `php artisan receipts:reset` creates after wiping the old
     | ones. The reading model may only choose from categories that exist, so
     | this list is what receipts get sorted into from then on — edit it before
