@@ -16,6 +16,7 @@ use App\Models\LidlAccount;
 use App\Models\SGroupSession;
 use App\Services\Lidl\LidlPlusClient;
 use App\Services\Lidl\LidlSync;
+use App\Services\PriceLookup;
 use App\Services\SGroup\LoginParser;
 use App\Services\SGroup\SGroupSync;
 use App\Services\ShoppingListService;
@@ -432,7 +433,9 @@ class Handle extends WebhookHandler
         $attachment = $document ?? $photo;
 
         if ($attachment === null) {
-            $this->chat->message('Send me a receipt: a PDF file or a photo.')->send();
+            // Plain text is a price question: standing in a shop, type
+            // "kurkku" or "огурец" and get what it cost last time.
+            $this->lookupPrice((string) $message);
 
             return;
         }
@@ -690,6 +693,68 @@ class Handle extends WebhookHandler
      * message and does not compete with the per-item buttons. A message can
      * carry only one of the two, which is why the list never re-sends this.
      */
+    /**
+     * /price kurkku — the last price of a product in each shop. Plain text
+     * does the same; the command is there for the menu and for discoverability.
+     */
+    public function price(string $parameter = ''): void
+    {
+        $this->lookupPrice($parameter);
+    }
+
+    private function lookupPrice(string $query): void
+    {
+        if (! $this->isKnownChat()) {
+            $this->reply('Send me a receipt as a PDF file or as a photo.');
+
+            return;
+        }
+
+        $query = trim($query);
+
+        if ($query === '') {
+            $this->chat->message('Type a product to see what it cost last time, e.g. <code>maito</code> or <code>огурец</code>.')->send();
+
+            return;
+        }
+
+        $result = app(PriceLookup::class)->find($query);
+
+        if ($result['products'] === []) {
+            $this->chat->message(sprintf(
+                "Never bought anything like <b>%s</b>.\nTo save a receipt, send a PDF or a photo.",
+                htmlspecialchars($query),
+            ))->send();
+
+            return;
+        }
+
+        $lines = [];
+
+        foreach ($result['products'] as $product) {
+            $unit = $product['unit'] !== '' ? '/'.$product['unit'] : '';
+            $lines[] = '<b>'.htmlspecialchars($product['name']).'</b>'
+                .($product['group'] !== null ? ' <i>('.htmlspecialchars($product['group']).')</i>' : '');
+
+            foreach ($product['shops'] as $shop) {
+                $lines[] = sprintf(
+                    '  %s — %s €%s · %s%s',
+                    htmlspecialchars($shop['shop']),
+                    number_format($shop['price'], 2),
+                    htmlspecialchars($unit),
+                    $shop['date']->format('d.m.Y'),
+                    $shop['sale'] ? ' · on sale' : '',
+                );
+            }
+        }
+
+        if ($result['more'] > 0) {
+            $lines[] = sprintf('…and %d more. Type a more exact name to narrow it down.', $result['more']);
+        }
+
+        $this->chat->message(implode("\n", $lines))->send();
+    }
+
     private function menu(): ReplyKeyboard
     {
         return ReplyKeyboard::make()
