@@ -70,7 +70,7 @@ The app runs in Docker with MariaDB. The DB host is `db`, user `superuser`. Use 
 
 `.github/workflows/deploy.yml` runs on every push to `main` (and by hand via *Run workflow*):
 
-1. **test** — PHP 8.3 (the server's version), `php artisan test` over `tests/Unit` and the `Receipt`, `Shoplist`, `Wallet`, `CheckHistory` and `Dashboard` feature suites. The paths are listed one by one so the stock Breeze tests stay out (see Known Issues) — which also means **a new suite runs nowhere until it is added to `deploy.yml`**.
+1. **test** — PHP 8.3 (the server's version), the whole `php artisan test` suite.
 2. **deploy** (only if tests pass, GitHub environment `production`) — builds Vite assets, rsyncs `public/build/` to the server, runs `scripts/deploy.sh <sha>` over SSH, then smoke-tests `<APP_URL>/up` (repository variable `APP_URL`, default `https://groceapp.codetandem.com`).
 
 Production: https://groceapp.codetandem.com/
@@ -176,7 +176,11 @@ Tapping a button writes a `product_snoozes` row and **never a `History` row**; t
 
 `/shoplist` answers only chats that have used the bot before (`Handle::isKnownChat()`). Since unknown chats are allowed and auto-stored, that stops a passer-by, not someone determined — tightening it means an allowlist of chat ids, and that one method is where it would go.
 
-**Frontend** — Blade + Tailwind CSS + Alpine.js + Flowbite. Assets bundled via Vite.
+**Web UI = the Filament panel, at the site root** (`AdminPanelProvider`, `path('')`, Filament's own `/login` and `/profile`, light mode only). There are no routes of our own in `routes/web.php`; the old Blade pages and Breeze auth (with its open `/register`) are gone. Only the user named in `User::canAccessPanel()` gets in.
+
+- *Dashboard* — `App\Filament\Pages\Dashboard` with the widgets in `app/Filament/Widgets`, listed explicitly in `getWidgets()` so order is fixed and nothing arrives by discovery: `PipelineStatus` (last receipt, queue, failed jobs, Wallet), `SpendingOverview` (stats), `CategorySpending`, `TimeToBuy`, `LatestReceipts`. Data comes from `DashboardService`, `MetricsService` and `ShoppingListService`. Widgets are `$isLazy = false` — the queries are cheap, and lazy ones render as empty placeholders (also in tests).
+- *Styling* — Filament v4 ships precompiled CSS containing only its own classes, and the app's Tailwind is v3 (a custom Filament theme needs v4). So the widget views use Filament components (`x-filament::section`, `x-filament::badge`) plus **inline styles** with Filament's palette variables (`var(--gray-500)`, `var(--danger-600)`); an arbitrary Tailwind class in them would silently do nothing.
+- *Old pages, ported* — the product price chart is `ProductResource\Widgets\PriceHistory` on the product edit page; the Google Drive import button is the *Import from Google Drive* header action on Histories (with a confirmation, see *Starting over*).
 
 ## Key Integrations
 
@@ -195,5 +199,4 @@ Tapping a button writes a `product_snoozes` row and **never a `History` row**; t
 - `Product::$fillable` lists `shop_id` but the `products` table has no such column — passing it throws
 - `MetricsService::getTotalSumByCategory()` only assigns `$dateStart`/`$dateEnd` inside `if (!$date)`, so passing a date errors
 - The Telegraph webhook has no secret and `allow_messages_from_unknown_chats` is `true`
-- `tests/Feature/ExampleTest.php` and `ProfileTest.php` are stock Breeze tests for routes this app no longer has; they fail
 - The tests need `pdo_sqlite`. Without it (`php -m | grep sqlite`) the whole suite errors with "could not find driver" — run them in Docker, or install the extension
