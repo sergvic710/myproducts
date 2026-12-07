@@ -50,6 +50,8 @@ class Handle extends WebhookHandler
 
     private const MENU_CHECK = 'Check history';
 
+    private const MENU_FAV = 'Favorites';
+
     /**
      * Also where the menu gets installed: a reply keyboard arrives attached to
      * a message and then stays in the chat until it is replaced.
@@ -425,6 +427,10 @@ class Handle extends WebhookHandler
                 $this->checkhistory();
 
                 return;
+            case self::MENU_FAV:
+                $this->fav();
+
+                return;
         }
 
         $document = $this->message?->document();
@@ -729,9 +735,52 @@ class Handle extends WebhookHandler
             return;
         }
 
+        $lines = $this->priceLines($result['products']);
+
+        if ($result['more'] > 0) {
+            $lines[] = sprintf('…and %d more. Type a more exact name to narrow it down.', $result['more']);
+        }
+
+        $this->chat->message(implode("\n", $lines))->send();
+    }
+
+    /**
+     * /fav — favorite products with their last price in each shop.
+     */
+    public function fav(): void
+    {
+        if (! $this->isKnownChat()) {
+            $this->reply('Send me a receipt as a PDF file or as a photo.');
+
+            return;
+        }
+
+        $result = app(PriceLookup::class)->favorites();
+
+        if ($result['products'] === []) {
+            $this->chat->message('No favorites yet. Star products under <b>Favorite</b> in Products on the site.')->send();
+
+            return;
+        }
+
+        $lines = array_merge(['⭐ <b>Favorites</b>', ''], $this->priceLines($result['products']));
+
+        if ($result['more'] > 0) {
+            $lines[] = sprintf('…and %d more.', $result['more']);
+        }
+
+        $this->chat->message(implode("\n", $lines))->send();
+    }
+
+    /**
+     * @param  list<array{name: string, unit: string, group: ?string, shops: list<array{shop: string, price: float, date: CarbonImmutable, sale: bool}>}>  $products
+     * @return list<string>
+     */
+    private function priceLines(array $products): array
+    {
         $lines = [];
 
-        foreach ($result['products'] as $product) {
+        foreach ($products as $product) {
             $unit = $product['unit'] !== '' ? '/'.$product['unit'] : '';
             $lines[] = '<b>'.htmlspecialchars($product['name']).'</b>'
                 .($product['group'] !== null ? ' <i>('.htmlspecialchars($product['group']).')</i>' : '');
@@ -748,11 +797,7 @@ class Handle extends WebhookHandler
             }
         }
 
-        if ($result['more'] > 0) {
-            $lines[] = sprintf('…and %d more. Type a more exact name to narrow it down.', $result['more']);
-        }
-
-        $this->chat->message(implode("\n", $lines))->send();
+        return $lines;
     }
 
     private function menu(): ReplyKeyboard
@@ -765,6 +810,7 @@ class Handle extends WebhookHandler
                 ReplyButton::make(self::MENU_RECEIPT),
             ])
             ->row([
+                ReplyButton::make(self::MENU_FAV),
                 ReplyButton::make(self::MENU_CHECK),
             ])
             ->resize()

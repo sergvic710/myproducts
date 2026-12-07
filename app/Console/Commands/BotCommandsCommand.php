@@ -30,6 +30,7 @@ class BotCommandsCommand extends Command
     private const COMMANDS = [
         'start' => 'How to use this bot',
         'shoplist' => 'What to buy next, from your purchase history',
+        'fav' => 'Favorite products with their last prices',
         'price' => 'What a product cost last time in each shop (or just type its name)',
         'receipt' => 'Send a receipt for me to read',
         'checkhistory' => 'Wallet expenses with no receipt saved',

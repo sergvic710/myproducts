@@ -120,6 +120,29 @@ class PriceLookupTest extends TestCase
         Telegraph::assertSent('M&amp;M &lt;peanut&gt;', exact: false);
     }
 
+    public function test_fav_lists_favorites_a_to_z_with_last_prices(): void
+    {
+        $maito = $this->product('Maito 1l', 'kpl');
+        $kurkku = $this->product('KURKKU', 'kg');
+        $kahvi = $this->product('Kahvi', 'kpl');
+        $maito->update(['favorite' => true]);
+        $kurkku->update(['favorite' => true]);
+        $this->buy($maito, $this->prisma, '2026-11-21', 1, 1.05);
+        $this->buy($kurkku, $this->lidl, '2026-11-20', 1, 1.5);
+        $this->buy($kahvi, $this->lidl, '2026-11-20', 1, 5.0); // not a favorite
+
+        $this->message('/fav', command: true, length: 4);
+
+        Telegraph::assertSent("⭐ <b>Favorites</b>\n\n<b>KURKKU</b>\n  Lidl — 1.50 €/kg · 20.11.2026\n<b>Maito 1l</b>\n  Prisma — 1.05 €/kpl · 21.11.2026");
+    }
+
+    public function test_the_favorites_menu_button_runs_it(): void
+    {
+        $this->message('Favorites');
+
+        Telegraph::assertSent('No favorites yet', exact: false);
+    }
+
     private function product(string $name, string $unit, ?ProductGroup $group = null): Product
     {
         return Product::create([
@@ -144,7 +167,7 @@ class PriceLookupTest extends TestCase
         ]);
     }
 
-    private function message(string $text, bool $command = false): void
+    private function message(string $text, bool $command = false, int $length = 6): void
     {
         $this->postJson('/telegraph/'.self::TOKEN.'/webhook', [
             'update_id' => 1,
@@ -154,7 +177,7 @@ class PriceLookupTest extends TestCase
                 'chat' => ['id' => self::CHAT_ID, 'type' => 'private'],
                 'date' => now()->timestamp,
                 'text' => $text,
-                'entities' => $command ? [['offset' => 0, 'length' => 6, 'type' => 'bot_command']] : [],
+                'entities' => $command ? [['offset' => 0, 'length' => $length, 'type' => 'bot_command']] : [],
             ],
         ])->assertNoContent();
     }

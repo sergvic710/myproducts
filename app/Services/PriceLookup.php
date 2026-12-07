@@ -90,6 +90,24 @@ class PriceLookup
     }
 
     /**
+     * Favorite products, A–Z by name, each with its last price per shop.
+     *
+     * @return array{products: list<array{name: string, unit: string, group: ?string, shops: list<array{shop: string, price: float, date: CarbonImmutable, sale: bool}>}>, more: int}
+     */
+    public function favorites(int $limit = 30): array
+    {
+        $ids = Product::where('favorite', true)->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        $products = $this->latestPrices($ids);
+
+        usort($products, fn (array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
+
+        return [
+            'products' => array_slice($products, 0, $limit),
+            'more' => max(0, count($products) - $limit),
+        ];
+    }
+
+    /**
      * @param  list<int>  $ids
      * @return list<array{name: string, unit: string, group: ?string, shops: list<array{shop: string, price: float, date: CarbonImmutable, sale: bool}>}>
      */

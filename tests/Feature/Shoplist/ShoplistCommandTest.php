@@ -179,7 +179,7 @@ class ShoplistCommandTest extends TestCase
             'reply_markup' => [
                 'keyboard' => [
                     [['text' => 'Shopping list'], ['text' => 'Receipt']],
-                    [['text' => 'Check history']],
+                    [['text' => 'Favorites'], ['text' => 'Check history']],
                 ],
                 'is_persistent' => true,
                 'resize_keyboard' => true,
@@ -196,7 +196,7 @@ class ShoplistCommandTest extends TestCase
             'reply_markup' => [
                 'keyboard' => [
                     [['text' => 'Shopping list'], ['text' => 'Receipt']],
-                    [['text' => 'Check history']],
+                    [['text' => 'Favorites'], ['text' => 'Check history']],
                 ],
                 'is_persistent' => true,
                 'resize_keyboard' => true,
