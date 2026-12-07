@@ -42,6 +42,9 @@ class ProductResource extends Resource
                 ->searchable()
                 ->preload()
                 ->createOptionForm([TextInput::make('name')->required()->maxLength(255)]),
+            Toggle::make('favorite')
+                ->label('Favorite')
+                ->helperText('Show it in the bot\'s /fav with its last prices.'),
             Toggle::make('shoplist')
                 ->label('Time to buy')
                 ->helperText('Remind me when this runs out (dashboard and the bot\'s /shoplist). For a group, ticking any of its products is enough.'),
@@ -62,6 +65,7 @@ class ProductResource extends Resource
             ->columns([
                 SpatieMediaLibraryImageColumn::make('image')->collection('image'),
                 TextColumn::make('name')->searchable()->sortable(),
+                ToggleColumn::make('favorite')->label('Favorite')->sortable(),
                 ToggleColumn::make('shoplist')->label('Time to buy')->sortable(),
                 TextColumn::make('group.name')->label('Group')->searchable()->sortable()->placeholder('—'),
                 TextColumn::make('category.name')->sortable(),
@@ -69,6 +73,7 @@ class ProductResource extends Resource
                 TextColumn::make('count')->sortable(),
             ])
             ->filters([
+                TernaryFilter::make('favorite')->label('Favorite'),
                 TernaryFilter::make('shoplist')->label('Time to buy'),
                 SelectFilter::make('product_group_id')->label('Group')->relationship('group', 'name')->searchable(),
                 Filter::make('no_group')
@@ -76,6 +81,17 @@ class ProductResource extends Resource
                     ->query(fn (Builder $query): Builder => $query->whereNull('product_group_id')),
             ])
             ->toolbarActions([
+                BulkAction::make('favorite')
+                    ->label('Add to favorites')
+                    ->icon('heroicon-o-star')
+                    ->action(fn (Collection $records) => $records->each(fn (Product $p) => $p->update(['favorite' => true])))
+                    ->deselectRecordsAfterCompletion(),
+                BulkAction::make('unfavorite')
+                    ->label('Remove from favorites')
+                    ->icon('heroicon-o-star')
+                    ->color('gray')
+                    ->action(fn (Collection $records) => $records->each(fn (Product $p) => $p->update(['favorite' => false])))
+                    ->deselectRecordsAfterCompletion(),
                 BulkAction::make('watch')
                     ->label('Add to Time to buy')
                     ->icon('heroicon-o-bell')

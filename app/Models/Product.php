@@ -26,11 +26,13 @@ class Product extends Model implements HasMedia
         'product_group_id',
         'grouped_at',
         'shoplist',
+        'favorite',
     ];
 
     protected $casts = [
         'grouped_at' => 'datetime',
         'shoplist' => 'boolean',
+        'favorite' => 'boolean',
     ];
 
     protected static function booted(): void
